@@ -22,7 +22,7 @@ request, reviewed by the HACS team.
 | Built frontend in the repository | `dist/animated-background.js` (Marketplace falls back to `dist/` when a release asset with that name is absent). |
 | HACS validation passes with no `ignore` | `.github/workflows/validate.yml` job `hacs`, category `plugin`. |
 | Licence | `LICENSE` (MIT for the original additions; upstream parts keep their authors' terms - see the file). |
-| Full GitHub release | [`v1.4.2`](https://github.com/AndrewSpec/lovelace-animated-background/releases/tag/v1.4.2), published from the commit that passes CI. |
+| Full GitHub release | [`v1.4.3`](https://github.com/AndrewSpec/lovelace-animated-background/releases/tag/v1.4.3), published from the commit that passes CI. |
 
 ## Order of operations
 
@@ -32,16 +32,16 @@ request, reviewed by the HACS team.
 3. Publish a full GitHub release from that commit, for example:
 
    ```bash
-   git tag -a v1.4.2 -m "v1.4.2"
-   git push origin v1.4.2
-   gh release create v1.4.2 --title "v1.4.2" \
+   git tag -a v1.4.3 -m "v1.4.3"
+   git push origin v1.4.3
+   gh release create v1.4.3 --title "v1.4.3" \
      --notes-file CHANGELOG.md --verify-tag
    ```
 
 4. Run the HACS job again (`workflow_dispatch`) if the push run happened before
-   the release. Copy the passing run URL - the catalog PR template asks for it.
-   A passing run for v1.4.2:
-   <https://github.com/AndrewSpec/lovelace-animated-background/actions/runs/48685890270>.
+   the release. Open the latest passing run in the
+   [Validate workflow](https://github.com/AndrewSpec/lovelace-animated-background/actions/workflows/validate.yml)
+   and copy its URL; the catalog PR template asks for it.
 5. Open the catalog pull request (see below).
 
 ## Catalog pull request
