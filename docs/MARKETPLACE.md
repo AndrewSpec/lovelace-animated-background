@@ -22,7 +22,7 @@ request, reviewed by the HACS team.
 | Built frontend in the repository | `dist/animated-background.js` (Marketplace falls back to `dist/` when a release asset with that name is absent). |
 | HACS validation passes with no `ignore` | `.github/workflows/validate.yml` job `hacs`, category `plugin`. |
 | Licence | `LICENSE` (MIT for the original additions; upstream parts keep their authors' terms - see the file). |
-| Full GitHub release | [`v1.4.5`](https://github.com/AndrewSpec/lovelace-animated-background/releases/tag/v1.4.5), published from the commit that passes CI. |
+| Full GitHub release | [`v1.4.6`](https://github.com/AndrewSpec/lovelace-animated-background/releases/tag/v1.4.6), published from the commit that passes CI. |
 
 ## Order of operations
 
@@ -32,9 +32,9 @@ request, reviewed by the HACS team.
 3. Publish a full GitHub release from that commit, for example:
 
    ```bash
-   git tag -a v1.4.5 -m "v1.4.5"
-   git push origin v1.4.5
-   gh release create v1.4.5 --title "v1.4.5" \
+   git tag -a v1.4.6 -m "v1.4.6"
+   git push origin v1.4.6
+   gh release create v1.4.6 --title "v1.4.6" \
      --notes-file CHANGELOG.md --verify-tag
    ```
 

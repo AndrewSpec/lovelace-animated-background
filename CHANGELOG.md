@@ -4,6 +4,17 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.6] - 2026-12-11
+
+### Fixed
+
+- The installer add-on mounted the Home Assistant configuration at
+  `/homeassistant` (the `homeassistant_config` map), but its server still used
+  `/config`. Setup therefore failed with "configuration.yaml not found" on a
+  real installation. The add-on now uses `/homeassistant` internally; the
+  `shell_command` written into `configuration.yaml` still points at `/config`,
+  which is the path Home Assistant Core sees.
+
 ## [1.4.5] - 2026-12-11
 
 ### Added

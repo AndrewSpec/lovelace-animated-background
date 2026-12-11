@@ -12,7 +12,9 @@ differences:
 - it already runs inside Home Assistant, so the Supervisor injects
   `SUPERVISOR_TOKEN`;
 - it calls `http://supervisor/core/api` instead of `http://homeassistant:8123`;
-- it has write access to `/config` through the `homeassistant_config` map.
+- the Supervisor mounts the Home Assistant configuration directory at
+  `/homeassistant`; the installer writes there, while the `shell_command` in
+  `configuration.yaml` keeps the Home Assistant path `/config`.
 
 The frontend is deliberately not installed by default. Marketplace/HACS owns
 that file; set `install_frontend` to `true` only when you want the add-on to
