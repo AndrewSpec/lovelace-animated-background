@@ -22,7 +22,7 @@ request, reviewed by the HACS team.
 | Built frontend in the repository | `dist/animated-background.js` (Marketplace falls back to `dist/` when a release asset with that name is absent). |
 | HACS validation passes with no `ignore` | `.github/workflows/validate.yml` job `hacs`, category `plugin`. |
 | Licence | `LICENSE` (MIT for the original additions; upstream parts keep their authors' terms - see the file). |
-| Full GitHub release | `v1.4.2` or newer, published from the same commit that passes CI. |
+| Full GitHub release | [`v1.4.2`](https://github.com/AndrewSpec/lovelace-animated-background/releases/tag/v1.4.2), published from the commit that passes CI. |
 
 ## Order of operations
 
@@ -40,6 +40,8 @@ request, reviewed by the HACS team.
 
 4. Run the HACS job again (`workflow_dispatch`) if the push run happened before
    the release. Copy the passing run URL - the catalog PR template asks for it.
+   A passing run for v1.4.2:
+   <https://github.com/AndrewSpec/lovelace-animated-background/actions/runs/48685890270>.
 5. Open the catalog pull request (see below).
 
 ## Catalog pull request
@@ -49,7 +51,9 @@ The catalog lives in [`hacs/default`](https://github.com/hacs/default):
 1. Fork `hacs/default` and create a branch from `master` (not from your fork's
    default branch, and do not work on `master` directly).
 2. Add `AndrewSpec/lovelace-animated-background` to the **`plugin`** file, in
-   alphabetical order. The file is a JSON list:
+   alphabetical order. On 2026-12-11 it belongs between
+   `andrelung/mealie-wishlist-card` and `andyblac/Orbit-Cards`. The file is a
+   JSON list:
 
    ```json
    [
