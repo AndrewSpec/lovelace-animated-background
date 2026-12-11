@@ -4,6 +4,15 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.4] - 2026-12-11
+
+### Fixed
+- Restored state video selection after the deterministic-first-frame refactor:
+  `randomIntFromInterval` was removed but still called, which broke every
+  configuration using a state list or a list as `default_url` ("randomIntFromInterval
+  is not defined"). Selection is now deterministic per state and day (`pickDaily`),
+  so the first frame and the chosen clip stay stable across reloads.
+
 ## [1.4.3] - 2026-12-11
 
 ### Changed
