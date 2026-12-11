@@ -9,6 +9,11 @@ on tablets:
   stored in the browser, and shown immediately on every later start. The real
   video fades in only after it is ready.
 
+![Animated video background behind a Home Assistant dashboard](docs/images/dashboard-preview.png)
+
+*Preview scene rendered with the canvas renderer, a local Flixel clip and mock
+entities; it is not a screenshot of a production installation.*
+
 Videos live on the Home Assistant host (`/config/www/animated-background`) and
 are served from `/local/...`. A weekly automation refreshes them, so the browser
 does not have to download them from the internet again.
@@ -46,7 +51,7 @@ with a canvas, then adds the local-video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.4.0`; see `CHANGELOG.md`.
+7. **A version that says what it is.** `1.4.1`; see `CHANGELOG.md`.
 
 Everything else - `entity`, `state_url`, views, groups, user/device filters,
 `refresh_interval`, `refresh_on_update`, `opacity`, `transparent_panel` and
@@ -62,7 +67,28 @@ Everything else - `entity`, `state_url`, views, groups, user/device filters,
 - Only one Animated Background script may be loaded. If HACS installed the
   original integration/plugin, remove that resource or do not add this one.
 
-## Install with HACS (custom repository)
+## Install from the Home Assistant Marketplace (2026.11+)
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
+
+The Marketplace is the built-in successor to HACS in Home Assistant 2026.11.
+It installs this repository as a **dashboard plugin** into
+`/config/www/community/lovelace-animated-background/` and adds the Lovelace
+resource automatically - no manual resource URL.
+
+The repository is prepared for the Marketplace catalog, but it is not in the
+public catalog yet. The link above adds it as a custom repository in the
+meantime. Once it is listed, search for **Animated Background (local videos)**
+in the Marketplace.
+
+Marketplace/HACS installs only the frontend. The catalog submission checklist
+and release procedure are in [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md).
+
+Marketplace/HACS installs only the frontend. Continue with
+[Run the installer with `--no-js`](#install-recommended) to get the local
+videos, the shell command and the weekly refresh automation.
+
+## Install with HACS (older Home Assistant)
 
 [![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
 
@@ -292,9 +318,11 @@ install and HACS distribution harder.
 
 - Base: [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background), commit `5c7f48f`.
 - Original project: [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background); the author has passed away, so the maintained line is rbogdanov's fork.
-- The upstream repository does not ship a licence file. The fork keeps the
-  original credits and publishes the modified code with the author's work
-  acknowledged; if you are the upstream author and want this changed, open an
-  issue. See [`NOTICE.md`](NOTICE.md).
+- The upstream repositories do not ship a licence file. This fork keeps the
+  original credits and releases **its own original additions** under the MIT
+  licence in [`LICENSE`](LICENSE); the parts derived from rbogdanov and
+  Villhellm stay the property of their authors and are not relicensed. If you
+  are an upstream author and want this changed, open an issue. See
+  [`NOTICE.md`](NOTICE.md).
 - The example videos are hosted on the flixel CDN and are not
   part of this repository; the installer downloads them at runtime.

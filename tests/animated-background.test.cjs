@@ -328,7 +328,7 @@ test('late loading poster cannot cover playing video or survive a view change', 
   assert.ok(nextPoster.removed);
 });
 
-test('random frame can be extracted from previously cached video, with decoder cleanup', async () => {
+test('first frame, not a random frame, is extracted from a cached video', async () => {
   const { ctx, cache, revoked } = setup();
   let decoder;
   const create = ctx.document.createElement;
@@ -343,12 +343,24 @@ test('random frame can be extracted from previously cached video, with decoder c
   for (let i = 0; i < 30 && !decoder; i++) await new Promise(setImmediate);
   assert.ok(decoder);
   decoder.onloadedmetadata();
-  assert.ok(decoder.currentTime > 0 && decoder.currentTime < 10);
-  decoder.onseeked();
+  assert.equal(decoder.currentTime, 0);
+  if (typeof decoder.onloadeddata === 'function') decoder.onloadeddata();
   const blob = await pending;
   assert.equal(blob.type, 'image/jpeg');
   assert.equal(job.cancel, null);
   assert.ok(revoked.includes('blob:test'));
+});
+
+test('poster is captured from loadeddata while currentTime is still zero', async () => {
+  const { ctx, posterEntries } = setup();
+  const wrap = { isConnected: true, style: {}, children: [], appendChild(media) { this.children.push(media); this.media = media; } };
+  await ctx.setBackgroundMedia(wrap, '/first.mp4', {});
+  assert.equal(wrap.media.currentTime, 0);
+  assert.equal(posterEntries.size, 0);
+  wrap.media.listeners.loadeddata();
+  for (let i = 0; i < 20 && posterEntries.size === 0; i++) await new Promise(setImmediate);
+  assert.equal(posterEntries.size, 1);
+  assert.ok(posterEntries.has('https://ha.example/first.mp4'));
 });
 
 test('empty cache and cancelled decoder safely retain the black fallback', async () => {
@@ -477,4 +489,22 @@ test('F5 uses last selected video and changes synchronously to the selected cach
   assert.ok(wrap.style.background.includes(b));
   assert.ok(!wrap.style.background.includes(a));
   assert.equal(storage.get(key+':selected'),'/b.mp4');
+});
+
+
+test('the frontend never picks a poster frame at random', () => {
+  assert.equal(source.includes('Math.random'), false);
+});
+
+test('repository is packaged for the Home Assistant Marketplace', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const hacs = JSON.parse(fs.readFileSync(path.join(root, 'hacs.json'), 'utf8'));
+  assert.equal(hacs.filename, 'animated-background.js');
+  assert.ok(fs.existsSync(path.join(root, 'dist', hacs.filename)));
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.match(readme, /dashboard-preview\.png/);
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'images', 'dashboard-preview.png')));
+  assert.ok(fs.existsSync(path.join(root, 'LICENSE')));
 });
