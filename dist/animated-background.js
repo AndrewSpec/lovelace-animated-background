@@ -155,10 +155,6 @@ function DEBUG_MESSAGE(message, object, only_if_view_not_loaded) {
   }
 }
 
-function randomIntFromInterval(min, max) { // min and max included
-  return Math.floor(Math.random() * (max - min + 1) + min);
-}
-
 //reset all DOM variables
 function getVars() {
   View = null;
@@ -767,8 +763,9 @@ function saveCanvasPoster(canvas, url, config, originalVideo) {
   }
 }
 
-// Migration from older versions: extract a random frame from a cached video,
-// using only its local blob. This decoder is detached and is never displayed.
+// Extract the exact first decoded frame from a cached video. This decoder is
+// detached and is never displayed. The frame at currentTime 0 is deterministic:
+// no random seek, so every state gets the matching first frame.
 function extractCachedFrame(blob, job) {
   return new Promise(function(resolve) {
     var decoder = document.createElement("video");
@@ -779,28 +776,32 @@ function extractCachedFrame(blob, job) {
       done = true;
       clearTimeout(timeout);
       job.cancel = null;
-      decoder.onloadedmetadata = decoder.onseeked = decoder.onerror = null;
+      decoder.onloadedmetadata = decoder.onloadeddata = decoder.onseeked = decoder.onerror = null;
       decoder.removeAttribute("src");
       decoder.load();
       URL.revokeObjectURL(objectURL);
       resolve(result || null);
+    };
+    var drawFirstFrame = function() {
+      try {
+        if (decoder.readyState < 2 || !decoder.videoWidth || !decoder.videoHeight) { finish(null); return; }
+        makePosterCanvas(decoder).toBlob(finish, "image/jpeg", 0.92);
+      } catch (error) { finish(null); }
     };
     var timeout = setTimeout(function() { finish(null); }, 3000);
     job.cancel = function() { finish(null); };
     decoder.muted = true;
     decoder.playsInline = true;
     decoder.preload = "auto";
+    // loadeddata means the frame at currentTime 0 is decoded and can be copied.
+    decoder.onloadeddata = drawFirstFrame;
     decoder.onloadedmetadata = function() {
       if (!Number.isFinite(decoder.duration) || decoder.duration <= 0) { finish(null); return; }
-      // Stay away from the final boundary and ask the decoder for a real seek.
-      decoder.currentTime = decoder.duration * (0.05 + Math.random() * 0.9);
+      if (decoder.readyState >= 2) { drawFirstFrame(); return; }
+      // Some browsers do not seek to 0, so ask for a real seek as a fallback.
+      decoder.currentTime = 0;
     };
-    decoder.onseeked = function() {
-      try {
-        if (decoder.readyState < 2 || !decoder.videoWidth || !decoder.videoHeight) { finish(null); return; }
-        makePosterCanvas(decoder).toBlob(finish, "image/jpeg", 0.92);
-      } catch (error) { finish(null); }
-    };
+    decoder.onseeked = drawFirstFrame;
     decoder.onerror = function() { finish(null); };
     decoder.src = objectURL;
   });
@@ -902,6 +903,15 @@ async function setBackgroundMedia(wrap, url, config) {
   var lastFrameTime = -Infinity;
   var lastMediaTime = -1;
   var hasVideoFrame = false;
+  var firstFrameCaptured = false;
+  var captureFirstFrame = function() {
+    if (firstFrameCaptured || !active() || media.readyState < 2 ||
+        !media.videoWidth || !media.videoHeight) return;
+    firstFrameCaptured = true;
+    // Capture before playback: currentTime is still 0, so this is the true
+    // first frame of the URL that is about to be shown.
+    saveCanvasPoster(surface, url, config, media);
+  };
   Active_Media = media;
   if (isVideo) Active_Canvas = surface;
   surface.style.visibility = "hidden";
@@ -951,7 +961,8 @@ async function setBackgroundMedia(wrap, url, config) {
           hasVideoFrame = true;
           if (Active_Poster_Cleanup) Active_Poster_Cleanup();
           Active_Poster_Cleanup = null;
-          saveCanvasPoster(surface, url, config, media);
+          // The exact first frame is captured from loadeddata. If that event
+          // was missed, keep no poster rather than save a later frame.
         }
         lastFrameTime = now;
         lastMediaTime = media.currentTime;
@@ -997,6 +1008,7 @@ async function setBackgroundMedia(wrap, url, config) {
     media.setAttribute("disableremoteplayback", "");
     media.setAttribute("aria-hidden", "true");
     media.tabIndex = -1;
+    media.addEventListener("loadeddata", captureFirstFrame);
     media.addEventListener("playing", function() {
       if (!active() || !context) return;
       playing = true;

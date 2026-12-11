@@ -1,5 +1,5 @@
 {
-  "name": "Animated Background (rbogdanov base, local videos)",
-  "render_readme": true,
-  "filename": "dist/animated-background.js"
+  "name": "Animated Background (local videos)",
+  "filename": "animated-background.js",
+  "render_readme": true
 }

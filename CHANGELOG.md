@@ -4,6 +4,25 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.1] - 2026-12-11
+
+### Fixed
+
+- The startup poster is now taken from the first frame (`currentTime = 0`) of
+  the video that is actually requested. The previous build still seeked to a
+  random point (5-95%) before saving the poster, which made the background jump
+  when the poster was replaced by playback.
+- Poster capture happens on `loadeddata`, before playback, and a later frame can
+  no longer overwrite it.
+
+### Added
+
+- Marketplace/HACS packaging: `hacs.json` points at the built frontend,
+  `hacs/action` validation runs in CI, the README has a preview image, and the
+  catalog submission checklist is in `docs/MARKETPLACE.md`.
+- `LICENSE` for the original additions of this fork (upstream-derived parts
+  keep their authors' terms).
+
 ## [1.4.0] - 2026-12-11
 
 Base: rbogdanov/lovelace-animated-background `master` at `5c7f48f`
