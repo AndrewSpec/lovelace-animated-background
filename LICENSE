@@ -2,25 +2,12 @@ MIT License
 
 Copyright (c) 2026 AndrewSpec and contributors
 
-This licence applies to the original code, tests, installer and
-documentation in this repository that were written by AndrewSpec and
-contributors.
-
-This project is a fork of rbogdanov/lovelace-animated-background, which in
-turn continues Villhellm/lovelace-animated-background. Neither upstream
-repository declares a licence for the code it contains. The portions that
-remain derived from those upstream projects stay the property of their
-respective authors, are included here to keep the project usable and
-maintained, and are NOT relicensed by this file. If you are an upstream
-author and want that changed, open an issue.
-
 Permission is hereby granted, free of charge, to any person obtaining a copy
-of the original portions of this software and associated documentation files
-(the "Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of those portions, and to permit
-persons to whom the Software is furnished to do so, subject to the following
-conditions:
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
