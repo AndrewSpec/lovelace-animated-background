@@ -1,4 +1,4 @@
-// Animated Background 1.4.3 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
+// Animated Background 1.4.4 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
 // Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay).
 
 const Debug_Prefix = "Animated Background DEBUG: ";
@@ -28,7 +28,7 @@ var Active_Canvas = null;
 var Active_Frame = null;
 var Active_Poster_Cleanup = null;
 var Styled_Roots = new Set();
-const Animated_Background_Version = "1.4.3";
+const Animated_Background_Version = "1.4.4";
 const Video_Cache_Name = "animated-background-v1";
 const Poster_Cache_Name = "animated-background-posters-v1";
 const Video_Downloads = new Map();
@@ -449,6 +449,14 @@ function getEntityState(entity) {
   return return_state;
 }
 
+function pickDaily(urls, key) {
+  if (!Array.isArray(urls) || !urls.length) return undefined;
+  var seed = String(key) + "|" + new Date().toISOString().slice(0, 10);
+  var hash = 0;
+  for (var i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return urls[hash % urls.length];
+}
+
 //main render function
 function renderBackgroundHTML() {
   Opacity = 99;
@@ -480,7 +488,7 @@ function renderBackgroundHTML() {
           if (current_config.state_url) {
             var url = current_config.state_url[current_state];
             if (Array.isArray(url)) {
-              state_url = url[randomIntFromInterval(0, url.length - 1)];
+              state_url = pickDaily(url, current_state);
             }
             else {
               state_url = current_config.state_url[current_state];
@@ -499,7 +507,7 @@ function renderBackgroundHTML() {
         var url = current_config.default_url;
         if (url) {
           if (Array.isArray(url)) {
-            state_url = url[randomIntFromInterval(0, url.length - 1)];
+            state_url = pickDaily(url, "default");
           }
           else {
             state_url = url;
@@ -517,7 +525,7 @@ function renderBackgroundHTML() {
       var url = current_config.default_url;
       if (url) {
         if (Array.isArray(url)) {
-          state_url = url[randomIntFromInterval(0, url.length - 1)];
+          state_url = pickDaily(url, "default");
         }
         else {
           state_url = url;

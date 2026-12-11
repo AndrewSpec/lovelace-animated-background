@@ -508,3 +508,12 @@ test('repository is packaged for the Home Assistant Marketplace', () => {
   assert.ok(fs.existsSync(path.join(root, 'docs', 'images', 'dashboard-preview.png')));
   assert.ok(fs.existsSync(path.join(root, 'LICENSE')));
 });
+
+test('state video choice is deterministic for the day and does not use a removed helper', () => {
+  const { ctx } = setup();
+  const first = ctx.pickDaily(['/a.mp4', '/b.mp4', '/c.mp4'], 'rainy');
+  const second = ctx.pickDaily(['/a.mp4', '/b.mp4', '/c.mp4'], 'rainy');
+  assert.equal(first, second);
+  assert.ok(['/a.mp4', '/b.mp4', '/c.mp4'].includes(first));
+  assert.equal(source.includes('randomIntFromInterval'), false);
+});
