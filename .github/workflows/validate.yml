@@ -30,6 +30,12 @@ jobs:
       - name: Installer and downloader tests
         run: python3 -m unittest discover -s haos/tests -v
 
+      - name: Add-on server tests
+        run: python3 -m unittest discover -s addon/tests -v
+
+      - name: Add-on assets are in sync
+        run: tools/sync-addon-assets.sh --check
+
       - name: Validate JSON files
         run: |
           python3 - <<'PY'

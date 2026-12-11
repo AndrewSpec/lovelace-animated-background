@@ -1,0 +1,32 @@
+name: Animated Background Extended Installer
+version: "1.4.5"
+slug: animated_background_extended
+description: Installs local videos, the shell_command and the weekly refresh automation for Animated Background Extended. No terminal and no long-lived token.
+url: https://github.com/AndrewSpec/lovelace-animated-background
+arch:
+  - aarch64
+  - amd64
+  - armv7
+  - armhf
+  - i386
+startup: application
+boot: manual
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:video-box
+panel_title: Animated Background
+homeassistant_api: true
+map:
+  - type: homeassistant_config
+    read_only: false
+options:
+  auto_setup: true
+  download_videos: true
+  create_automation: true
+  install_frontend: false
+schema:
+  auto_setup: bool
+  download_videos: bool
+  create_automation: bool
+  install_frontend: bool
