@@ -1,5 +1,5 @@
 name: Animated Background Extended Installer
-version: "1.4.6"
+version: "1.4.7"
 slug: animated_background_extended
 description: Installs local videos, the shell_command and the weekly refresh automation for Animated Background Extended. No terminal and no long-lived token.
 url: https://github.com/AndrewSpec/lovelace-animated-background

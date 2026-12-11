@@ -274,10 +274,10 @@ small{color:#8b93a7}
 </main><script>
 const $=id=>document.getElementById(id);
 async function post(path){const r=await fetch(path,{method:'POST'});if(!r.ok)alert('HTTP '+r.status);}
-$('setup').onclick=()=>post('/api/setup');$('videos').onclick=()=>post('/api/videos');
+$('setup').onclick=()=>post('api/setup');$('videos').onclick=()=>post('api/videos');
 async function refresh(){
   try{
-    const s=await (await fetch('/api/status')).json();
+    const s=await (await fetch('api/status')).json();
     $('badge').textContent=s.phase;$('badge').className='badge '+(s.phase==='done'?'ok':s.phase==='error'?'err':'');
     $('message').textContent=s.videos_running?'Downloading videos…':s.message;
     $('log').textContent=s.log.join('\\n')||'No output yet';
