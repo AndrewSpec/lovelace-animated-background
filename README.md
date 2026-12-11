@@ -81,9 +81,10 @@ the dashboard plugin and adds its Lovelace resource automatically.
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
 
-The repository is prepared for the Marketplace catalog but is not listed there
-yet; the badge adds it as a custom repository. Search for **Animated Background
-Extended** once it is listed.
+The repository has an open catalog pull request
+([hacs/default#16166](https://github.com/hacs/default/pull/16166)), awaiting
+review. Until it is merged, the badge adds it as a custom repository. Search for
+**Animated Background Extended** once it is listed.
 
 ### 2. Add the installer add-on
 
