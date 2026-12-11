@@ -4,6 +4,28 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.5] - 2026-12-11
+
+### Added
+
+- **Animated Background Extended Installer** add-on with an ingress panel. It
+  installs the local videos, `shell_command` and weekly automation without a
+  terminal command, a pasted token, or SSH. It uses the Supervisor API token
+  that Home Assistant already provides to the add-on.
+- `repository.yaml` so the repository can be added as a Home Assistant add-on
+  repository, and `docs/ADDON.md` with options and local test instructions.
+- Packaging checks for the add-on assets and server tests in CI.
+
+### Fixed
+
+- The Terminal & SSH installer now uses `SUPERVISOR_TOKEN` automatically and
+  calls `http://supervisor/core`; the misleading "paste a token" prompt is gone.
+- The README HACS command used `bash -c ... -s --`, which passed installer
+  flags to `bash` instead of the script. The documented commands now use
+  `curl ... | bash` (or `| bash -s -- ...`).
+- The repository preview now shows a sanitized real Home Assistant render, not
+  a mock scene.
+
 ## [1.4.4] - 2026-12-11
 
 ### Fixed

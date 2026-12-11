@@ -16,6 +16,7 @@ REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 CONFIG_DIR="${CONFIG_DIR:-}"
 HA_URL="${HASS_URL:-http://homeassistant:8123}"
 TOKEN="${HASS_TOKEN:-}"
+API_URL="${HASS_API_URL:-}"
 ASSUME_YES=0
 DRY_RUN=0
 NO_VIDEOS=0
@@ -49,7 +50,7 @@ Options:
   -h, --help         Show this help.
 
 Environment:
-  HASS_URL, HASS_TOKEN, CONFIG_DIR
+  HASS_URL, HASS_TOKEN, HASS_API_URL, CONFIG_DIR, SUPERVISOR_TOKEN
 
 What it does:
   1. Copies update_videos.sh and sources.json to <config>/animated-background-haos.
@@ -133,22 +134,24 @@ api() {
     -H "Content-Type: application/json" "$@"
 }
 
-if ((!NO_REST)) && [[ -z "$TOKEN" ]] && [[ -t 0 || -t 1 ]] && ! ((DRY_RUN)); then
-  warn "A long-lived access token is needed to create the automation automatically."
-  warn "Create one in Profile > Security > Long-lived access tokens."
-  if read -r -s -p "Paste token (empty to skip): " TOKEN </dev/tty 2>/dev/null; then
-    printf '\n'
-  fi
+# Inside the Terminal & SSH add-on the Supervisor already provides an API token.
+# That removes the copy-paste-a-long-lived-token step entirely.
+if [[ -z "$TOKEN" && -z "$API_URL" && -n "${SUPERVISOR_TOKEN:-}" ]]; then
+  TOKEN="$SUPERVISOR_TOKEN"
+  API_URL="http://supervisor/core"
+  log "Using the Supervisor token (no long-lived token needed)"
 fi
+[[ -n "$API_URL" ]] || API_URL="$HA_URL"
 
 if ((!NO_REST)) && [[ -n "$TOKEN" ]]; then
-  if ! api "$HA_URL/api/" >/dev/null 2>&1; then
-    warn "Could not authenticate against $HA_URL with the provided token."
+  if ! api "$API_URL/api/" >/dev/null 2>&1; then
+    warn "Could not authenticate against $API_URL with the provided token."
     warn "The automation will not be created; use the manual YAML import instead."
     NO_REST=1
   fi
 else
-  ((NO_REST)) || warn "No token - the automation will not be created automatically."
+  ((NO_REST)) || warn "No API token - the automation will not be created automatically."
+  ((NO_REST)) || warn "In the Terminal & SSH add-on this works automatically; outside it, pass --token."
 fi
 
 # ------------------------------------------------------------- file installation
@@ -247,7 +250,7 @@ fi
 
 if ((!NO_REST)) && ((!DRY_RUN)); then
   log "Reloading shell_command"
-  api -X POST -d '{}' "$HA_URL/api/services/shell_command/reload" >/dev/null 2>&1 \
+  api -X POST -d '{}' "$API_URL/api/services/shell_command/reload" >/dev/null 2>&1 \
     || warn "shell_command.reload failed; restart Home Assistant or run Developer Tools > Actions > shell_command.reload."
 fi
 
@@ -270,7 +273,7 @@ if ((NO_REST)) || ((NO_YAML)); then
 else
   log "Creating/updating the weekly refresh automation ($AUTOMATION_ID)"
   if ((DRY_RUN)); then
-    log "would POST the automation to $HA_URL/api/config/automation/config/$AUTOMATION_ID"
+    log "would POST the automation to $API_URL/api/config/automation/config/$AUTOMATION_ID"
   else
     ids_json=""
     while IFS= read -r id; do
@@ -302,9 +305,9 @@ else
 }
 EOF
     if api -X POST --data-binary "@$payload" \
-      "$HA_URL/api/config/automation/config/$AUTOMATION_ID" >/dev/null; then
+      "$API_URL/api/config/automation/config/$AUTOMATION_ID" >/dev/null; then
       log "Automation saved"
-      api -X POST -d '{}' "$HA_URL/api/services/automation/reload" >/dev/null 2>&1 \
+      api -X POST -d '{}' "$API_URL/api/services/automation/reload" >/dev/null 2>&1 \
         || warn "automation.reload failed; reload automations manually."
     else
       warn "Could not create the automation through the API."
@@ -326,7 +329,7 @@ if ((!DRY_RUN)); then
     warn "Check that the download finished and that /local is reachable."
   fi
   if ((!NO_REST)) && [[ -n "$TOKEN" ]]; then
-    if api "$HA_URL/api/config/automation/config/$AUTOMATION_ID" >/dev/null 2>&1; then
+    if api "$API_URL/api/config/automation/config/$AUTOMATION_ID" >/dev/null 2>&1; then
       log "Automation check passed: $AUTOMATION_ID"
     else
       warn "Automation $AUTOMATION_ID not found through the API."

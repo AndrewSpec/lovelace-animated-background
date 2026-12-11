@@ -51,90 +51,91 @@ potok filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.4.3`; szczegóły w `CHANGELOG.md`.
+7. **Wersja, która mówi, czym jest.** `1.4.5`; szczegóły w `CHANGELOG.md`.
 
 Reszta - filmy zależne od stanu, `entity`, `state_url`, `video_cache`
 i `transparent_panel` - działa tak, jak opisał upstream.
 
 ## Wymagania
 
-- Home Assistant OS lub Supervised (instalator potrzebuje `/config`).
-- Dodatek **Terminal & SSH** do instalacji jedną komendą (zalecane) albo ręczne
-  skopiowanie plików.
+- Home Assistant OS lub Supervised (dodatek potrzebuje katalogu konfiguracji).
+- Dodatek **Animated Background Extended Installer** do instalacji bez terminala
+  (zalecane) albo **Terminal & SSH** dla instalatora z linii poleceń.
 - Tablety z Androidem działają; poprawka PLAY była tworzona pod WebView Lenovo
   TB125FU używanego w salonie.
 - Może być załadowany tylko jeden skrypt Animated Background. Jeśli HACS
   zainstalował oryginalną integrację/wtyczkę, usuń tamten resource albo nie
   dodawaj tego.
 
-## Instalacja z Marketplace Home Assistant (2026.11+)
+## Instalacja bez terminala (zalecana)
+
+To najkrótsza droga i **nie wymaga** długotrwałego tokena ani wklejania komendy.
+
+### 1. Dodaj frontend
+
+Użyj plakietki Marketplace poniżej (albo HACS w starszych instalacjach).
+Instaluje wtyczkę dashboardu i sama dodaje zasób Lovelace.
 
 [![Otwórz ten projekt w Marketplace na swojej instancji Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
 
-Marketplace to wbudowany następca HACS w Home Assistant 2026.11. Instaluje ten
-projekt jako **wtyczkę dashboardu** w
-`/config/www/community/lovelace-animated-background/` i sam dodaje zasób
-Lovelace.
-
 Repozytorium jest przygotowane do katalogu Marketplace, ale nie jest jeszcze w
-publicznym katalogu. Powyższy link doda je jako repozytorium własne. Po
-dodaniu do katalogu wystarczy wpisać **Animated Background Extended**.
+publicznym katalogu. Plakietka doda je jako repozytorium własne. Po dodaniu do
+katalogu wystarczy wpisać **Animated Background Extended**.
 
-Marketplace/HACS instaluje tylko frontend. Dalej uruchom instalator z
-`--no-js` (patrz [Instalacja (zalecana)](#instalacja-zalecana)), żeby dostać
-lokalne filmy, `shell_command` i cotygodniową automatyzację. Lista kontrolna
-zgłoszenia do katalogu: [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md).
+### 2. Dodaj dodatek-instalator
 
-## Instalacja przez HACS (starszy Home Assistant)
+1. Otwórz **Ustawienia → Dodatki → Sklep z dodatkami**.
+2. Menu z trzema kropkami → **Repozytoria**, dodaj
+   `https://github.com/AndrewSpec/lovelace-animated-background` i zamknij.
+3. Zainstaluj **Animated Background Extended Installer** i kliknij **Start**.
+4. Otwórz **Animated Background** w menu bocznym (panel dodatku) i naciśnij
+   **Run setup / repair**.
 
-[![Otwórz HACS w swojej instancji Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
+Dodatek działa wewnątrz Home Assistant, więc ma już token API Supervisora i
+prawo zapisu do `/config`. Kopiuje pliki pomocnicze, dopisuje
+`shell_command.animated_background_update_video` do `configuration.yaml` (z kopią
+z datą), tworzy cotygodniową automatyzację i pobiera przykładowe filmy. Token nie
+jest nigdzie wklejany.
 
-1. Otwórz HACS, z menu z trzema kropkami dodaj
-   `https://github.com/AndrewSpec/lovelace-animated-background` jako
-   repozytorium własne kategorii **Frontend** (Lovelace).
-2. Zainstaluj **Animated Background (local video fork)** i pozwól HACS dodać
-   zasób.
-3. Uruchom instalator z `--no-js`, żeby dodał tylko lokalne filmy, polecenie
-   powłoki i cotygodniową automatyzację:
+Ten sam panel może później ponownie pobrać filmy albo naprawić konfigurację.
+Jak to działa, opcje i uwagi o bezpieczeństwie: [`docs/ADDON.md`](docs/ADDON.md).
+
+### 3. Dodaj blok dashboardu
+
+Wklej blok `animated_background:` z
+[`haos/lovelace.yaml`](haos/lovelace.yaml) na **głównym poziomie** surowej
+konfiguracji dashboardu (nie wewnątrz widoku) i zmień `entity` na encję, która
+wybiera film. Odśwież dashboard.
+
+## Instalacja przez terminal (starsza metoda)
+
+Jeśli wolisz Terminal & SSH, komenda jest teraz bezpieczna bez tokena, gdy
+dodatek jest obecny. Wykrywa `SUPERVISOR_TOKEN` i woła API Supervisora
+bezpośrednio:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
-  -s -- --no-js --token "$HA_TOKEN"
+curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh | bash
 ```
 
-Jeśli HACS dodał zasób, nie dodawaj ręcznego zasobu z kolejnej sekcji.
-
-## Instalacja (zalecana)
-
-Otwórz **Terminal & SSH** w Home Assistant i uruchom:
+Poza dodatkiem Terminal & SSH (np. zwykła powłoka na hoście HA) podaj token
+długotrwały jawnie:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)"
+curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh \
+  | bash -s -- --token "$HA_TOKEN"
 ```
 
-Instalator poprosi o długotrwały token dostępowy, żeby utworzyć automatyzację
-odświeżania. Token wygenerujesz w **Profil > Bezpieczeństwo > Długotrwałe tokeny
-dostępu** jako administrator (API automatyzacji wymaga uprawnień administratora).
-Jest używany raz i nie jest zapisywany.
+Token wygenerujesz w **Profil → Bezpieczeństwo → Długotrwałe tokeny dostępu**
+jako administrator. Jest używany raz i nie jest zapisywany.
 
-Co robi instalator:
-
-1. kopiuje `update_videos.sh` i `sources.json` do
-   `/config/animated-background-haos/`;
-2. kopiuje frontend do
-   `/config/www/animated-background/animated-background.js`;
-3. dopisuje `shell_command.animated_background_update_video` do
-   `configuration.yaml` (kopia z datą, potem `ha core check`);
-4. pobiera 23 przykładowe filmy;
-5. tworzy/aktualizuje cotygodniową automatyzację przez REST API.
-
-Przydatne opcje:
+Instalator jest idempotentny: kolejne uruchomienie nie dubluje wpisu
+`shell_command` i nie pobiera ponownie aktualnych filmów.
 
 | Opcja | Znaczenie |
 | --- | --- |
-| `--token TOKEN` | Token, instalacja bez pytań |
+| `--token TOKEN` | Token, gdy `SUPERVISOR_TOKEN` jest niedostępny |
 | `--url URL` | Adres Home Assistant (domyślnie `http://homeassistant:8123`) |
-| `--no-js` | Pomiń kopiowanie frontendu (dla HACS) |
+| `--no-js` | Pomiń kopiowanie frontendu (Marketplace/HACS) |
 | `--no-videos` | Nie pobieraj filmów teraz |
 | `--no-yaml` | Nie edytuj `configuration.yaml`; wypisz snippet |
 | `--no-rest` | Nie twórz automatyzacji automatycznie |
@@ -142,15 +143,18 @@ Przydatne opcje:
 | `--dry-run` | Pokaż, co by się stało, nic nie zapisuj |
 | `-y` | Nie pytaj o potwierdzenie |
 
-Przykład instalacji bez pytań:
+## HACS (starszy Home Assistant)
 
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
-  -s -- --token "$HA_TOKEN" --url http://192.168.1.10:8123 -y
-```
+[![Otwórz HACS w swojej instancji Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
 
-Instalator jest idempotentny: kolejne uruchomienie nie dubluje wpisu
-`shell_command` i nie pobiera ponownie aktualnych filmów.
+1. Otwórz HACS, z menu z trzema kropkami dodaj
+   `https://github.com/AndrewSpec/lovelace-animated-background` jako
+   repozytorium własne kategorii **Frontend** (Lovelace).
+2. Zainstaluj **Animated Background Extended** i pozwól HACS dodać zasób.
+3. Wykonaj [krok 2](#2-dodaj-dodatek-instalator); dodatek instaluje backend i
+   nie rusza frontendu zarządzanego przez HACS.
+
+Jeśli HACS dodał zasób, nie dodawaj ręcznego zasobu z kolejnej sekcji.
 
 ## Instalacja ręczna
 
@@ -281,6 +285,9 @@ haos/lovelace.yaml                   przykładowa konfiguracja karty
 haos/automation.yaml                 cotygodniowa automatyzacja
 haos/configuration-snippet.yaml      wpis shell_command
 haos/tests/                          testy instalatora
+addon/                               dodatek-instalator (panel ingress)
+addon/server.py                      UI dodatku i uruchamianie setupu
+repository.yaml                      repozytorium dodatków Home Assistant
 tests/                               testy frontendu (node --test)
 install.sh                           jednolinijkowy downloader
 ```
@@ -290,9 +297,11 @@ install.sh                           jednolinijkowy downloader
 ```bash
 node --test tests/animated-background.test.cjs
 python3 -m unittest discover -s haos/tests -v
+python3 -m unittest discover -s addon/tests -v
+tools/sync-addon-assets.sh --check
 node --check dist/animated-background.js
-bash -n haos/install.sh install.sh
-shellcheck haos/install.sh install.sh haos/update_videos.sh
+bash -n haos/install.sh install.sh addon/run.sh
+shellcheck haos/install.sh install.sh haos/update_videos.sh addon/run.sh
 ```
 
 Frontend to jeden moduł ES bez kroku budowania; `dist/` jest tym, co jest
