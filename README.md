@@ -51,7 +51,7 @@ with a canvas, then adds the local-video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.4.1`; see `CHANGELOG.md`.
+7. **A version that says what it is.** `1.4.2`; see `CHANGELOG.md`.
 
 Everything else - `entity`, `state_url`, views, groups, user/device filters,
 `refresh_interval`, `refresh_on_update`, `opacity`, `transparent_panel` and
