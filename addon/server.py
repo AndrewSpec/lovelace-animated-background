@@ -21,7 +21,7 @@ from pathlib import Path
 
 APP = Path(os.environ.get("AB_APP_DIR", Path(__file__).resolve().parent))
 ASSETS = APP / "assets"
-CONFIG = Path(os.environ.get("AB_CONFIG_DIR", "/config"))
+CONFIG = Path(os.environ.get("AB_CONFIG_DIR", "/homeassistant"))
 OPTIONS_FILE = Path(os.environ.get("AB_OPTIONS_FILE", "/data/options.json"))
 API_BASE = os.environ.get("AB_API_BASE", "http://supervisor/core/api").rstrip("/")
 TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
