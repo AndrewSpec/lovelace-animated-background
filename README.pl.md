@@ -78,9 +78,10 @@ Instaluje wtyczkę dashboardu i sama dodaje zasób Lovelace.
 
 [![Otwórz ten projekt w Marketplace na swojej instancji Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
 
-Repozytorium jest przygotowane do katalogu Marketplace, ale nie jest jeszcze w
-publicznym katalogu. Plakietka doda je jako repozytorium własne. Po dodaniu do
-katalogu wystarczy wpisać **Animated Background Extended**.
+Trwa zgłoszenie do katalogu Marketplace
+([hacs/default#16166](https://github.com/hacs/default/pull/16166)) i czeka na
+recenzję. Do czasu scalenia plakietka doda repozytorium jako własne. Po dodaniu
+do katalogu wystarczy wpisać **Animated Background Extended**.
 
 ### 2. Dodaj dodatek-instalator
 

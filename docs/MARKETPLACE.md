@@ -5,10 +5,12 @@ dashboard background is category **plugin** (described as a dashboard plugin in
 the Marketplace UI). HACS installs the same repository with category
 **Frontend**.
 
-This repository is ready to be submitted; it is **not in the public catalog
-yet**. The catalog is the [`hacs/default`](https://github.com/hacs/default)
-repository and the Marketplace reads the same list. A catalog entry is a pull
-request, reviewed by the HACS team.
+This repository has been submitted: pull request
+[`hacs/default#16166`](https://github.com/hacs/default/pull/16166) is open and
+awaiting review/labels. It is **not in the public catalog yet**. The catalog is
+the [`hacs/default`](https://github.com/hacs/default) repository and the
+Marketplace reads the same list. A catalog entry is a pull request, reviewed by
+the HACS team.
 
 ## What the reviewers check
 
