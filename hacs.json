@@ -1,4 +1,5 @@
 {
-    "name": "Lovelace Animated Background - Refreshed for HA 2026.3.1",
-    "render_readme": true
+  "name": "Animated Background (rbogdanov base, local videos)",
+  "render_readme": true,
+  "filename": "dist/animated-background.js"
 }

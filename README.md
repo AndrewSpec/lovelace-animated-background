@@ -1,335 +1,300 @@
-# Lovelace Animated Background
+# Animated Background for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
+An animated video background for Lovelace dashboards, with two fixes that matter
+on tablets:
 
-Animated video and image backgrounds for Home Assistant Lovelace dashboards, with support for entity-driven state changes, per-view configuration, transparent panels, and card opacity.
+- **No giant PLAY glyph on Android.** The background video is never used as a
+  visible `<video>` element, so WebView's default media UI cannot appear.
+- **A poster instead of black.** The first frame of the video is rendered once,
+  stored in the browser, and shown immediately on every later start. The real
+  video fades in only after it is ready.
 
-![Example](https://raw.githubusercontent.com/Villhellm/README_images/master/Animation.gif)
+Videos live on the Home Assistant host (`/config/www/animated-background`) and
+are served from `/local/...`. A weekly automation refreshes them, so the browser
+does not have to download them from the internet again.
 
----
-
-## Attribution
-
-This project builds on the work of several contributors:
-
-- **[Villhellm](https://github.com/Villhellm/lovelace-animated-background)** — original author. May he rest in peace.
-- **[dreimer1986](https://github.com/dreimer1986/lovelace-animated-background)** — fixes for Home Assistant 2023.04.0 and transparent card mode.
-- **[rbogdanov](https://github.com/rbogdanov/lovelace-animated-background)** — added transparent panel support and card opacity mode.
-- **[imonlinux](https://github.com/imonlinux/lovelace-animated-background)** — fixes for HA 2026.x, layout and CSS stacking context fixes, shadow DOM targeting corrections, and group config inheritance fixes.
-
----
-
-## Installation
-
-### Method 1: HACS (Recommended)
-
-> **Note:** HACS 2.0 changed the installation process significantly. The old "overflow menu → Custom repositories" workflow no longer exists. HACS is now installed as a proper Home Assistant integration. If you don't have HACS yet, follow the [official HACS installation guide](https://www.hacs.xyz/docs/use/download/download/).
-
-1. In HACS, select the **three-dot menu** (⋮) in the top right and choose **Custom repositories**.
-2. Paste `https://github.com/imonlinux/lovelace-animated-background` as the repository URL and select **Dashboard** as the category.
-3. Find **Lovelace Animated Background** in the available downloads and install it.
-4. Add the resource to your dashboard.
-
-### Method 2: Manual
-
-1. Copy `animated-background.js` from this repository to `<config directory>/www/animated-background.js` on your Home Assistant instance.
-2. Register the resource — see **Registering the resource** below.
-
-**Registering the resource**
-
-After installing manually, you need to register the JavaScript file as a Lovelace resource.
-
-**Via the UI**
-
-> Requires **Advanced Mode** to be enabled on your user profile. Go to your profile (click your name in the bottom-left sidebar) and toggle **Advanced Mode** on.
-
-Navigate to **Settings → Dashboards**, then open the **three-dot menu (⋮)** in the top right and select **Resources**. Add a new resource with:
-
-- **Manual install URL:** `/local/animated-background.js`
-- **Resource type:** JavaScript Module
+This repository is a fork of
+[rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background),
+the maintained continuation of Villhellm's original project. rbogdanov's fork is
+where the HA 2026.x fixes live; the original has not been updated for years and
+its author has passed away. See [What changed](#what-changed-in-this-fork) below.
 
 ---
 
-## Setup
+## What changed in this fork
 
-Add the `animated_background:` block at the **root** of your Lovelace dashboard configuration — not inside a view or card. If you are using UI-managed dashboards, access the raw configuration editor via the **pencil icon → three-dot menu → Edit in YAML** on your dashboard.
+The base is rbogdanov's `master` at commit `5c7f48f` (release 2026.11.05). That
+code still renders the background through a hidden iframe with a native
+`<video>`; on Android WebView this is what draws the large PLAY overlay. This
+fork keeps rbogdanov's configuration surface and replaces only that renderer
+with a canvas, then adds the local-video pipeline:
 
-```yaml
-animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  entity: "weather.home"
-  state_url:
-    'sunny':
-      - "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-      - "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-    'rainy': "https://cdn.flixel.com/flixel/f0w23bd0enxur5ff0bxz.hd.mp4"
-    'clear-night':
-      - "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rosz2gi676xhkiw1ut6i.hd.mp4"
+1. **Poster is keyed by video URL.** Starting the dashboard with a different
+   state (or after the automation replaced a file) shows the matching poster
+   instead of a random old frame.
+2. **Posters are saved at start, not only in the middle of playback.** A frame
+   is captured as soon as the video loads; the old random mid-video sampling is
+   gone. The poster is stored with the URL and a `:selected` marker.
+3. **The stored poster is only used for the video that is actually requested.**
+   A mismatched poster no longer produces a stale frame, and the black floor is
+   used while the correct poster is being restored.
+4. **No `crossOrigin` on the poster loading.** Videos served from `/local` are
+   same-origin; requesting them as CORS in `no-cors` mode was pointless noise.
+5. **The native `<video>` element is 1x1, hidden, and has no controls.** On
+   Android WebView a visible video element gets the built-in PLAY overlay; this
+   keeps the element as a decoder only.
+6. **Cache management is local.** CacheStorage entries are pruned to
+   `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
+   cannot grow forever.
+7. **A version that says what it is.** `1.4.0`; see `CHANGELOG.md`.
 
-title: Home
-views: ...
+Everything else - `entity`, `state_url`, views, groups, user/device filters,
+`refresh_interval`, `refresh_on_update`, `opacity`, `transparent_panel` and
+`video_cache` - keeps the meaning documented by rbogdanov.
+
+## Requirements
+
+- Home Assistant OS or Supervised (the installer needs `/config`).
+- The **Terminal & SSH** add-on for a one-command install (recommended), or
+  manual file copying.
+- Android tablets work; the PLAY fix was developed against the Lenovo TB125FU
+  WebView used in the living room.
+- Only one Animated Background script may be loaded. If HACS installed the
+  original integration/plugin, remove that resource or do not add this one.
+
+## Install with HACS (custom repository)
+
+[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
+
+1. Open HACS, use the three-dot menu and add
+   `https://github.com/AndrewSpec/lovelace-animated-background` as a custom
+   repository of category **Frontend** (Lovelace).
+2. Install **Animated Background (local video fork)** and let HACS add its
+   resource.
+3. Run the installer with `--no-js` so it only adds the local videos, the shell
+   command and the weekly refresh automation:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
+  -s -- --no-js --token "$HA_TOKEN"
 ```
 
-> Any `mp4`, `webm`, or image URL will work, including local `/local/` paths. Using locally stored videos is strongly recommended — it greatly improves loading times and avoids dependence on external CDNs. Short looping videos ("cinemagraphs") work best.
-> 
-> **See the example configuration below.**
+Do not add the manual resource from the section below if HACS already added one.
 
----
+## Install (recommended)
 
-## Configuration Reference
+Open **Terminal & SSH** in Home Assistant and run:
 
-All options go under the `animated_background:` key at the root of your Lovelace dashboard config.
-
-| Option | Type | Description |
-| --- | --- | --- |
-| `default_url` | string or list | Fallback video or image URL when no entity state matches. If a list is provided, a random entry is selected. |
-| `enabled` | bool | Set to `false` to disable the plugin entirely. Default: `true`. |
-| `entity` | string | Home Assistant entity whose state drives background changes. |
-| `state_url` | map | Map of entity states to video or image URLs. Each value can be a single URL or a list. Set a state to `'none'` to disable the background for that state. Required if `entity` is set. |
-| `opacity` | number (0–99) | Makes the view element semi-transparent so the background shows through cards. Requires a theme that sets card backgrounds to transparent or semi-transparent. **Note:** this creates a CSS stacking context — see [Troubleshooting](#troubleshooting-popups-appear-behind-the-background). |
-| `transparent_panel` | bool | Makes the top navigation panel/header transparent. Default: `false`. |
-| `views` | list | Per-view configuration overrides. See [View Configuration](#view-configuration). |
-| `groups` | list | Named reusable configurations that views can reference. See [Group Configuration](#group-configuration). |
-| `included_users` | list of strings | Only these users will see the animated background. All others are excluded. |
-| `excluded_users` | list of strings | These users will not see the animated background. |
-| `included_devices` | list of strings | Only these device types will show the background. Supported values: `iphone`, `ipad`, `windows`, `macintosh`, `android`. |
-| `excluded_devices` | list of strings | These device types will not show the background. |
-| `debug` | bool | Enables detailed console logging. |
-| `display_user_agent` | bool | Shows an alert with your current user agent string. Useful for determining the correct value to use in device include/exclude lists. |
-| `refresh_on_update` | bool | Refreshes the background when the updated state of the weather entity changes even if the value does not. |
-| `refresh_interval` | numeric | Number of minutes to refresh the background, it picks from the current list. |
-
-> **Note on `opacity`:** The `opacity` setting makes the entire view container semi-transparent, which only produces a see-through card effect when combined with a theme that sets `--ha-card-background` to a transparent or semi-transparent colour (e.g. `rgba(0,0,0,0.3)`). Without a compatible theme, cards will appear faded but not transparent. Several HACS themes (such as iOS themes) provide this out of the box.
-
-> **Note on `transparent_panel` and `opacity` with groups:** These settings are always read from the root `animated_background:` config, even when a view is using a group configuration. You do not need to repeat them inside each group definition.
-
----
-
-## View Configuration
-
-You can override the background for specific dashboard views using the `views:` key.
-
-| Option | Type | Description |
-| --- | --- | --- |
-| `path` | string | The view path — whatever appears after `/lovelace/` in the URL. |
-| `config` | config object | A full or partial configuration for this view. Accepts the same options as a group config. |
-
-```yaml
-animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  entity: "weather.home"
-  state_url:
-    'sunny': "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-  views:
-    - path: gaming
-      config:
-        entity: "light.game_room"
-        state_url:
-          'on':  "https://cdn.flixel.com/flixel/8cmeusxf3pkanai43djs.hd.mp4"
-          'off': "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-
-title: Home
-views: ...
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)"
 ```
 
----
+The installer asks for a long-lived access token so it can create the refresh
+automation. Create one in **Profile > Security > Long-lived access tokens** as
+an administrator (the automation API requires admin rights). It is used once
+and not stored by the installer.
 
-## Group Configuration
+What it does:
 
-Groups let you define a named background configuration that can be reused across multiple views with a single line.
+1. copies `update_videos.sh` and `sources.json` to
+   `/config/animated-background-haos/`;
+2. copies the frontend to
+   `/config/www/animated-background/animated-background.js`;
+3. adds `shell_command.animated_background_update_video` to
+   `configuration.yaml` (timestamped backup, `ha core check` afterwards);
+4. downloads the 23 example videos;
+5. creates/updates the weekly automation through the REST API.
 
-| Option | Type | Description |
-| --- | --- | --- |
-| `name` | string | The name used to reference this group from a view. |
-| `config` | config object | The background configuration for this group. |
+Useful options:
 
-To use a group on a view, add `animated_background: <group-name>` to the view definition. Set it to `'none'` to explicitly disable the background on a view.
+| Option | Meaning |
+| --- | --- |
+| `--token TOKEN` | Long-lived token, non-interactive install |
+| `--url URL` | Home Assistant URL (default `http://homeassistant:8123`) |
+| `--no-js` | Skip the frontend copy (HACS users) |
+| `--no-videos` | Do not download videos now |
+| `--no-yaml` | Do not edit `configuration.yaml`; print the snippet |
+| `--no-rest` | Do not create the automation automatically |
+| `--skip-ha-check` | Skip `ha core check` after editing YAML |
+| `--dry-run` | Show what would happen, write nothing |
+| `-y` | Do not ask for confirmation |
+
+Example non-interactive install:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
+  -s -- --token "$HA_TOKEN" --url http://192.168.1.10:8123 -y
+```
+
+The installer is idempotent: running it again does not duplicate the
+`shell_command` entry or redownload videos that are already current.
+
+## Manual installation
+
+If you prefer to copy files yourself:
+
+1. Put `dist/animated-background.js` in
+   `/config/www/animated-background/animated-background.js`.
+2. Add the resource **Settings > Dashboards > Resources**:
+   `/local/animated-background/animated-background.js` as a **JavaScript
+   module**.
+3. Add the shell command from
+   [`haos/configuration-snippet.yaml`](haos/configuration-snippet.yaml) to
+   `configuration.yaml` and reload **Developer Tools > Actions >
+   `shell_command.reload`**.
+4. Copy `haos/update_videos.sh` and `haos/sources.json` to
+   `/config/animated-background-haos/` and run
+   `sh /config/animated-background-haos/update_videos.sh all`.
+5. Import [`haos/automation.yaml`](haos/automation.yaml) in **Settings >
+   Automations > Import**, or paste it in the raw editor.
+6. Paste the `animated_background:` block from
+   [`haos/lovelace.yaml`](haos/lovelace.yaml) into your dashboard's raw
+   configuration (root level, not inside a view) and change `entity` to the
+   entity that selects the video.
+
+## Dashboard configuration
+
+The configuration lives under the top-level `animated_background:` key of the
+dashboard (raw configuration), not inside a view or a card. There is no
+integration or backend service:
 
 ```yaml
 animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
+  entity: weather.home
+  default_url: /local/animated-background/ypy8bw9fgw1zv2b4htp2.hd.mp4
   transparent_panel: true
-  groups:
-    - name: weather
-      config:
-        entity: "weather.home"
-        state_url:
-          'sunny':
-            - "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-            - "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-          'rainy': "https://cdn.flixel.com/flixel/f0w23bd0enxur5ff0bxz.hd.mp4"
-
-views:
-  - path: home
-    title: Home
-    animated_background: weather
-    cards: ...
-  - path: cameras
-    title: Cameras
-    animated_background: 'none'  # disable background on this view
-    cards: ...
-```
-
----
-
-## Examples:
-
-### Full weather example with locally stored videos
-
-This is a complete real-world example using locally stored videos for all standard weather states. The filename portion of each local path is the Flixel CDN ID, so you can also use them directly as CDN URLs — see the note below the example.
-
-```yaml
-animated_background:
-  default_url: /local/backgrounds/clear-night/ypy8bw9fgw1zv2b4htp2.hd.mp4
-  transparent_panel: true
-  groups:
-    - name: weather
-      config:
-        entity: weather.home
-        state_url:
-          exceptional:
-            - /local/backgrounds/sunny/hlhff0h8md4ev0kju5be.hd.mp4
-            - /local/backgrounds/sunny/zjqsoc6ecqhntpl5vacs.hd.mp4
-            - /local/backgrounds/sunny/8cmeusxf3pkanai43djs.hd.mp4
-            - /local/backgrounds/sunny/jvw1avupguhfbo11betq.hd.mp4
-            - /local/backgrounds/sunny/guwb10mfddctfvwioaex.hd.mp4
-          sunny:
-            - /local/backgrounds/sunny/hlhff0h8md4ev0kju5be.hd.mp4
-            - /local/backgrounds/sunny/zjqsoc6ecqhntpl5vacs.hd.mp4
-            - /local/backgrounds/sunny/8cmeusxf3pkanai43djs.hd.mp4
-            - /local/backgrounds/sunny/jvw1avupguhfbo11betq.hd.mp4
-            - /local/backgrounds/sunny/guwb10mfddctfvwioaex.hd.mp4
-          partlycloudy:
-            - /local/backgrounds/partlycloudy/13e0s6coh6ayapvdyqnv.hd.mp4
-            - /local/backgrounds/partlycloudy/aorl3skmssy7udwopk22.hd.mp4
-            - /local/backgrounds/partlycloudy/qed6wvf2igukiioykg3r.hd.mp4
-            - /local/backgrounds/partlycloudy/3rd72eezaj6d23ahlo7y.hd.mp4
-            - /local/backgrounds/partlycloudy/9m11gd43m6qn3y93ntzp.hd.mp4
-            - /local/backgrounds/partlycloudy/hrkw2m8eofib9sk7t1v2.hd.mp4
-          cloudy:
-            - /local/backgrounds/cloudy/13e0s6coh6ayapvdyqnv.hd.mp4
-            - /local/backgrounds/cloudy/aorl3skmssy7udwopk22.hd.mp4
-            - /local/backgrounds/cloudy/qed6wvf2igukiioykg3r.hd.mp4
-            - /local/backgrounds/cloudy/3rd72eezaj6d23ahlo7y.hd.mp4
-            - /local/backgrounds/cloudy/9m11gd43m6qn3y93ntzp.hd.mp4
-            - /local/backgrounds/cloudy/hrkw2m8eofib9sk7t1v2.hd.mp4
-            - /local/backgrounds/cloudy/e95h5cqyvhnrk4ytqt4q.hd.mp4
-            - /local/backgrounds/cloudy/l2bjw34wnusyf5q2qq3p.hd.mp4
-            - /local/backgrounds/cloudy/rrgta099ulami3zb9fd2.hd.mp4
-          mostlycloudy:
-            - /local/backgrounds/mostlycloudy/l2bjw34wnusyf5q2qq3p.hd.mp4
-            - /local/backgrounds/mostlycloudy/rrgta099ulami3zb9fd2.hd.mp4
-          clear-night:
-            - /local/backgrounds/clear-night/x9dr8caygivq5secll7i.hd.mp4
-            - /local/backgrounds/clear-night/v26zyfd6yf0r33s46vpe.hd.mp4
-            - /local/backgrounds/clear-night/ypy8bw9fgw1zv2b4htp2.hd.mp4
-            - /local/backgrounds/clear-night/rosz2gi676xhkiw1ut6i.hd.mp4
-            - /local/backgrounds/clear-night/x5rxll400y2um2xe677c.hd.mp4
-          fog:
-            - /local/backgrounds/fog/5363uhabodwwrzgnq6vx.hd.mp4
-            - /local/backgrounds/fog/4dbfz329lqn0gzxft14l.hd.mp4
-            - /local/backgrounds/fog/vabb5tnx2psqf1221ue9.hd.mp4
-            - /local/backgrounds/fog/1xgcgyb68b15ysz30gw9.hd.mp4
-          rainy:
-            - /local/backgrounds/rainy/f0w23bd0enxur5ff0bxz.hd.mp4
-            - /local/backgrounds/rainy/qti3s5st0srowd9krhcw.hd.mp4
-          lightning:
-            - /local/backgrounds/lightning/sbk5sc03j7vay52r3e4o.hd.mp4
-            - /local/backgrounds/lightning/chrgj6raf5q3s6y2so7z.hd.mp4
-            - /local/backgrounds/lightning/j6txa6307zgmk4olaykl.hd.mp4
-          lightning-rainy:
-            - /local/backgrounds/lightning-rainy/sbk5sc03j7vay52r3e4o.hd.mp4
-            - /local/backgrounds/lightning-rainy/chrgj6raf5q3s6y2so7z.hd.mp4
-          pouring:
-            - /local/backgrounds/pouring/f0w23bd0enxur5ff0bxz.hd.mp4
-            - /local/backgrounds/pouring/qti3s5st0srowd9krhcw.hd.mp4
-          snowy:
-            - /local/backgrounds/snowy/on3ysblo5hzdmrhv1kwh.hd.mp4
-            - /local/backgrounds/snowy/psi1hhbsshcus8eumtr7.hd.mp4
-          snowy-rainy:
-            - /local/backgrounds/snowyrainy/ndza6yswd0k6vlboxyhk.hd.mp4
-          windy:
-            - /local/backgrounds/windy/2qmg1xgcswq79lxu09rl.hd.mp4
-            - /local/backgrounds/windy/guwb10mfddctfvwioaex.hd.mp4
-
-views:
-  - path: home
-    title: Home
-    animated_background: weather
-    cards: ...
-```
-
-> To use CDN URLs instead of local files, replace any `/local/backgrounds/<state>/<id>.hd.mp4` with `https://cdn.flixel.com/flixel/<id>.hd.mp4`. For example:
-
-```
-/local/backgrounds/sunny/hlhff0h8md4ev0kju5be.hd.mp4
-→ https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4
-```
-
----
-
-### Multiple entities using a template sensor
-
-The plugin tracks a single entity at a time, but you can combine multiple entity states into one value using a [Template Helper](https://www.home-assistant.io/integrations/template/). This example creates a background that changes based on both the time of day and a bedroom switch state.
-
-**Option 1: Create a Helper in the UI (recommended)**
-
-Go to **Settings → Devices & Services → Helpers → Create Helper → Template → Template sensor** and enter:
-
-```
-{{ states('sun.sun') + '-' + states('switch.bedroom') }}
-```
-
-Give it a name like `Sun and Bedroom`. This creates a sensor (e.g. `sensor.sun_and_bedroom`) without editing any YAML files.
-
-**Option 2: YAML in `configuration.yaml`**
-
-```yaml
-template:
-  - sensor:
-      - name: "Sun and Bedroom"
-        state: "{{ states('sun.sun') + '-' + states('switch.bedroom') }}"
-        # Returns states like 'above_horizon-on' or 'below_horizon-off'
-```
-
-**Lovelace config (either option):**
-
-```yaml
-animated_background:
-  entity: "sensor.sun_and_bedroom"
+  video_cache:
+    enabled: true
+    refresh_hours: 24
+    max_entries: 32
   state_url:
-    'above_horizon-on':  "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-    'above_horizon-off': "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-    'below_horizon-on':  "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-    'below_horizon-off': "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
+    clear-night: /local/animated-background/<id>.hd.mp4
+    cloudy: /local/animated-background/<id>.hd.mp4
 ```
 
-> `sun.sun` has two states — `above_horizon` (daytime) and `below_horizon` (night) — giving you four possible combinations to map backgrounds to.
+`entity` selects a state; `state_url` maps states to files; `default_url` is
+used for unknown states. `transparent_panel: true` makes the dashboard cards
+transparent so the video is visible. The block also supports the upstream
+`included_users`, `views` and `groups` keys; see the upstream README for their
+YAML shape. This fork does not change their meaning.
 
----
+## How the local videos work
 
-## Troubleshooting: Popups appear behind the background
+- Files are named `<video-id>.hd.mp4`, where `<video-id>` is the 20-character
+  id from `haos/sources.json`.
+- They are served at `/local/animated-background/<video-id>.hd.mp4`.
+- `update_videos.sh` downloads with `curl --fail --location`, refuses files
+  smaller than 32 bytes or without an `ftyp` box, writes to a `.part` file and
+  renames it only when the content is valid. A failed refresh keeps the
+  previous file, so a transient internet outage never leaves a broken
+  background.
+- The automation runs **every Sunday at 04:15** and checks all 23 ids. It uses
+  `If-Modified-Since`, so unchanged files return 304 and are not downloaded
+  again.
+- To add a video, add its id to `sources.json`, run
+  `sh /config/animated-background-haos/update_videos.sh <id>` and reference the
+  local URL in the card.
 
-If you use **Bubble Card** or similar popup integrations and notice popups opening behind the background, this is a CSS stacking context issue caused by the `opacity` option.
+### Why files instead of `file:` or `media_source:`
 
-When `opacity` is set (any value 1–99), the plugin applies an `opacity` CSS property to the view container element. This forces the browser to create a new stacking context, which confines the `z-index` of all child elements — including popups — preventing them from rendering above the background.
+The card accepts a URL. `/local` is served by Home Assistant itself, works in
+the tablet WebView without extra auth, and keeps the cache warm. A `file:`
+source would need a backend service, which is exactly the slow path this fork
+removes.
 
-**Solutions:**
+## Android tablet: first start and expectations
 
-- **Remove the `opacity` option** from your config if you don't need semi-transparent cards. This is the cleanest fix.
-- **Bubble Card workaround:** Add `hide_backdrop: true` to your Bubble Card configuration. This disables the Bubble Card backdrop element which is the part most affected by the stacking context. Note that this removes the dimmed backdrop visual from Bubble Card popups.
+The PLAY glyph comes from the native media element. This fork removes it, but
+the poster only exists after the first successful frame capture:
 
-> Do not apply `filter` or `opacity` CSS directly to `hui-masonry-view`, `hui-sections-view`, or `hui-panel-view` via themes or custom CSS — this will cause the same stacking context issue.
+1. Force-stop the **Home Assistant** app (not just close it).
+2. Open the dashboard and let one video play for a couple of seconds.
+3. Reload. The poster should appear immediately and the video should follow.
+4. If the poster is missing after clearing WebView storage, repeat step 2 once.
 
----
+The first frame is rendered at up to 1920 px into a JPEG (quality 0.92, or 0.86
+when the data URL exceeds 1M characters). Each poster costs roughly 80-200 kB of
+localStorage; the fork keeps 3 sharp posters and 32 cached videos, so the
+footprint stays bounded.
 
-## Note for mobile users
+## Automation
 
-If you are using device exclusions to prevent the background loading on mobile, monitor your Home Assistant app data usage after installing. If you notice unexpectedly high data usage, please open an issue.
+The automation is a normal Home Assistant automation, so it is visible,
+editable and traceable:
 
-If you intentionally use this plugin on mobile, be aware it will consume significant mobile data, particularly with remote CDN video URLs. Using locally stored videos (`/local/`) will reduce this considerably.
+```yaml
+triggers:
+  - trigger: time
+    at: "04:15:00"
+conditions:
+  - condition: time
+    weekday: [sun]
+actions:
+  - repeat:
+      for_each: [<23 ids>]
+      sequence:
+        - action: shell_command.animated_background_update_video
+          data:
+            video_id: "{{ repeat.item }}"
+          response_variable: result
+        - if:
+            - condition: template
+              value_template: "{{ result.returncode != 0 }}"
+          then:
+            - action: system_log.write
+              ...
+```
 
----
+Failures are logged to **Settings > System > Logs** (logger
+`animated_background.download`) and never replace a working file.
 
-[General Lovelace plugin troubleshooting](https://github.com/thomasloven/hass-config/wiki/Lovelace-Plugins)
+## Troubleshooting
+
+| Symptom | Cause / fix |
+| --- | --- |
+| PLAY still appears | Two scripts are loaded (HACS + this one), or the app was not force-stopped. Check the Resources page. |
+| Black screen on start | No poster has been captured yet; open the dashboard once and let a video play. |
+| 404 for `/local/animated-background/...` | The videos were not downloaded, or `/config/www` is not `/local`. Run the downloader and check `http://<ha>:8123/local/animated-background/<id>.hd.mp4`. |
+| Videos do not refresh | Check the automation trace and the Logs entry `animated_background.download`. Run the shell command manually in Developer Tools. |
+| `shell_command` service not found | Reload `shell_command` or restart Home Assistant. |
+| Cache grows | `video_cache.max_entries` defaults to 32; lower it if the tablet is short on storage. |
+
+## Files
+
+```
+dist/animated-background.js          the frontend (Lovelace resource)
+haos/install.sh                      installer used by install.sh
+haos/update_videos.sh                local video downloader
+haos/sources.json                    default id, state groups, 23 ids
+haos/lovelace.yaml                   example card configuration
+haos/automation.yaml                 weekly refresh automation
+haos/configuration-snippet.yaml      shell_command entry
+haos/tests/                          installer tests
+tests/                               frontend tests (node --test)
+install.sh                           one-line downloader
+```
+
+## Development
+
+```bash
+node --test tests/animated-background.test.cjs
+python3 -m unittest discover -s haos/tests -v
+node --check dist/animated-background.js
+bash -n haos/install.sh install.sh
+shellcheck haos/install.sh install.sh haos/update_videos.sh
+```
+
+The frontend is a single ES module with no build step; `dist/` is the source
+that is served. Keep it that way - a build pipeline would make the one-line
+install and HACS distribution harder.
+
+## Credits and licence
+
+- Base: [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background), commit `5c7f48f`.
+- Original project: [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background); the author has passed away, so the maintained line is rbogdanov's fork.
+- The upstream repository does not ship a licence file. The fork keeps the
+  original credits and publishes the modified code with the author's work
+  acknowledged; if you are the upstream author and want this changed, open an
+  issue. See [`NOTICE.md`](NOTICE.md).
+- The example videos are hosted on the flixel CDN and are not
+  part of this repository; the installer downloads them at runtime.

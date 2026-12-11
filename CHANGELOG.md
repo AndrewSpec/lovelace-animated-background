@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to this fork. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
+`1.x` versions and does not renumber rbogdanov's date-tagged releases.
+
+## [1.4.0] - 2026-12-11
+
+Base: rbogdanov/lovelace-animated-background `master` at `5c7f48f`
+(2026.11.05), which continues Villhellm's original project.
+
+### Fixed
+
+- Android WebView no longer shows the native PLAY glyph. The decoder `<video>`
+  is 1x1, hidden, muted and has no controls; nothing is painted into it.
+- The startup poster is keyed by video URL, so a changed state no longer shows
+  the first video's frame.
+- A poster is captured as soon as the video loads instead of randomly sampling
+  a frame later during playback.
+- The restored poster is only applied to the requested URL (`:selected`
+  marker), preventing stale frames after the automation replaces a file.
+- Poster loading no longer passes a `crossOrigin` attribute; the files are
+  same-origin.
+- CacheStorage is pruned to `max_entries` and the poster map to 3 sharp entries.
+
+### Added
+
+- `install.sh` one-line installer for Home Assistant OS / Supervised.
+- `haos/install.sh` with `--dry-run`, `--no-js`, `--no-videos`, `--no-yaml`,
+  `--no-rest`, backups and `ha core check` validation.
+- `haos/update_videos.sh`: atomic local video refresh with `curl
+  --fail --location`, `If-Modified-Since`, `ftyp` validation and failure-safe
+  replacement.
+- Weekly automation (`haos/automation.yaml`, created by the installer through
+  the REST API) that checks all 23 ids and logs failures to
+  `animated_background.download`.
+- Installer tests (`haos/tests/test_install.py`) and a CI workflow.
+- `README.pl.md`, `NOTICE.md`, `CHANGELOG.md`.
+
+### Changed
+
+- The renderer is a canvas instead of rbogdanov's iframe/native video. The
+  configuration layer and rbogdanov/imonlinux fixes are retained; their
+  iframe-specific CSS patches are superseded by the canvas.
+- Replaced the upstream README with a version that documents the fork, the
+  local video pipeline and the Android first-start procedure.
+- `hacs.json` now points at `dist/animated-background.js`.
+
+## Earlier versions
+
+The base history, including rbogdanov's HA 2026.x fixes and the original
+Villhellm commits, is preserved in this repository. See:
+<https://github.com/rbogdanov/lovelace-animated-background/commits/master>.
