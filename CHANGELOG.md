@@ -4,6 +4,14 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.3] - 2026-12-11
+
+### Changed
+
+- Marketplace/HACS display name is now **Animated Background Extended (local
+  videos, no PLAY)**, so the extended fork is recognisable next to the original.
+- README titles and descriptions say "Extended" explicitly.
+
 ## [1.4.2] - 2026-12-11
 
 ### Fixed

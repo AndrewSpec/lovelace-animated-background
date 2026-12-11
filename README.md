@@ -1,7 +1,8 @@
-# Animated Background for Home Assistant
+# Animated Background Extended for Home Assistant
 
-An animated video background for Lovelace dashboards, with two fixes that matter
-on tablets:
+The **extended edition** of Animated Background for Lovelace dashboards: the
+maintained rbogdanov/Villhellm base plus local videos, first-frame posters and a
+canvas renderer. Two fixes matter most on tablets:
 
 - **No giant PLAY glyph on Android.** The background video is never used as a
   visible `<video>` element, so WebView's default media UI cannot appear.
@@ -51,7 +52,7 @@ with a canvas, then adds the local-video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.4.2`; see `CHANGELOG.md`.
+7. **A version that says what it is.** `1.4.3`; see `CHANGELOG.md`.
 
 Everything else - `entity`, `state_url`, views, groups, user/device filters,
 `refresh_interval`, `refresh_on_update`, `opacity`, `transparent_panel` and
@@ -78,7 +79,7 @@ resource automatically - no manual resource URL.
 
 The repository is prepared for the Marketplace catalog, but it is not in the
 public catalog yet. The link above adds it as a custom repository in the
-meantime. Once it is listed, search for **Animated Background (local videos)**
+meantime. Once it is listed, search for **Animated Background Extended**
 in the Marketplace.
 
 The catalog submission checklist and release procedure are in
