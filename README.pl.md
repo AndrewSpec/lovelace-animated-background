@@ -9,6 +9,11 @@ tabletach:
   zapisywana w przeglądarce i pokazywana od razu przy każdym kolejnym
   uruchomieniu. Właściwy film włącza się dopiero, gdy jest gotowy.
 
+![Animowane tło wideo za dashboardem Home Assistant](docs/images/dashboard-preview.png)
+
+*Scena podglądowa wyrenderowana przez renderer canvas, z lokalnym klipem Flixel
+i makietą encji; to nie jest zrzut produkcyjnej instalacji.*
+
 Filmy leżą na hoście Home Assistant (`/config/www/animated-background`) i są
 serwowane z `/local/...`. Cotygodniowa automatyzacja odświeża je, więc
 przeglądarka nie pobiera ich ponownie z internetu.
@@ -45,7 +50,7 @@ potok filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.4.0`; szczegóły w `CHANGELOG.md`.
+7. **Wersja, która mówi, czym jest.** `1.4.1`; szczegóły w `CHANGELOG.md`.
 
 Reszta - filmy zależne od stanu, `entity`, `state_url`, `video_cache`
 i `transparent_panel` - działa tak, jak opisał upstream.
@@ -61,7 +66,25 @@ i `transparent_panel` - działa tak, jak opisał upstream.
   zainstalował oryginalną integrację/wtyczkę, usuń tamten resource albo nie
   dodawaj tego.
 
-## Instalacja przez HACS (repozytorium własne)
+## Instalacja z Marketplace Home Assistant (2026.11+)
+
+[![Otwórz ten projekt w Marketplace na swojej instancji Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
+
+Marketplace to wbudowany następca HACS w Home Assistant 2026.11. Instaluje ten
+projekt jako **wtyczkę dashboardu** w
+`/config/www/community/lovelace-animated-background/` i sam dodaje zasób
+Lovelace.
+
+Repozytorium jest przygotowane do katalogu Marketplace, ale nie jest jeszcze w
+publicznym katalogu. Powyższy link doda je jako repozytorium własne. Po
+dodaniu do katalogu wystarczy wpisać **Animated Background (local videos)**.
+
+Marketplace/HACS instaluje tylko frontend. Dalej uruchom instalator z
+`--no-js` (patrz [Instalacja (zalecana)](#instalacja-zalecana)), żeby dostać
+lokalne filmy, `shell_command` i cotygodniową automatyzację. Lista kontrolna
+zgłoszenia do katalogu: [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md).
+
+## Instalacja przez HACS (starszy Home Assistant)
 
 [![Otwórz HACS w swojej instancji Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
 
