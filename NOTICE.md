@@ -22,6 +22,10 @@ If you are a copyright holder and you do not want this fork to be published,
 open an issue in this repository and it will be taken down or relicensed to your
 terms.
 
+The MIT `LICENSE` in this repository applies to the original contributions of
+AndrewSpec and contributors. It does not relicense code that remains derived
+from the upstream projects; those parts stay under their authors' terms.
+
 The example background videos are hosted by the flixel CDN. They are not part of
 this repository and are downloaded at runtime by the user. Their rights belong
 to their respective authors.
