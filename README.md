@@ -87,6 +87,8 @@ Extended** once it is listed.
 
 ### 2. Add the installer add-on
 
+[![Open your Home Assistant instance and add this add-on repository.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FAndrewSpec%2Flovelace-animated-background)
+
 1. Open **Settings → Add-ons → Add-on Store**.
 2. Open the three-dot menu → **Repositories**, add
    `https://github.com/AndrewSpec/lovelace-animated-background`, and close.
