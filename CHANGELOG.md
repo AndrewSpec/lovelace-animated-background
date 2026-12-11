@@ -4,6 +4,13 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.2] - 2026-12-11
+
+### Fixed
+
+- Version string in the frontend now matches the release (`v1.4.2`); v1.4.1
+  shipped the Marketplace packaging but still announced `v1.4.0` at runtime.
+
 ## [1.4.1] - 2026-12-11
 
 ### Fixed
