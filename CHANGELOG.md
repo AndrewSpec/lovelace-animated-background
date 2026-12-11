@@ -4,6 +4,15 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.4.7] - 2026-12-11
+
+### Fixed
+
+- The add-on panel used absolute `/api/...` URLs. Behind Home Assistant
+  ingress the panel lives under `/api/hassio_ingress/<token>/`, so those calls
+  went to Home Assistant Core instead of the add-on. The panel now uses
+  relative `api/...` URLs.
+
 ## [1.4.6] - 2026-12-11
 
 ### Fixed

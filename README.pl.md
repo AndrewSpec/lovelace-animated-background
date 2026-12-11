@@ -51,7 +51,7 @@ potok filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.4.6`; szczegóły w `CHANGELOG.md`.
+7. **Wersja, która mówi, czym jest.** `1.4.7`; szczegóły w `CHANGELOG.md`.
 
 Reszta - filmy zależne od stanu, `entity`, `state_url`, `video_cache`
 i `transparent_panel` - działa tak, jak opisał upstream.
