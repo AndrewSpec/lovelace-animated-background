@@ -81,8 +81,8 @@ public catalog yet. The link above adds it as a custom repository in the
 meantime. Once it is listed, search for **Animated Background (local videos)**
 in the Marketplace.
 
-Marketplace/HACS installs only the frontend. The catalog submission checklist
-and release procedure are in [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md).
+The catalog submission checklist and release procedure are in
+[`docs/MARKETPLACE.md`](docs/MARKETPLACE.md).
 
 Marketplace/HACS installs only the frontend. Continue with
 [Run the installer with `--no-js`](#install-recommended) to get the local
