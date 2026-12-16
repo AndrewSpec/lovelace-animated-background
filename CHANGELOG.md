@@ -4,6 +4,24 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.5.0] - 2026-12-16
+
+### Added
+
+- Optional `renderer: cielo` mode that replaces the video background with a
+  live animated weather sky from a `weather.*` entity (Cielo Weather Card
+  0.1.4, MIT, background-only adaptation). It supports `quality`, `animations`,
+  `scenery`, `parallax` and the existing transparency/opacity/filter options,
+  without the weather card UI, forecast deck or a second Lovelace resource.
+- Reference configuration in `haos/lovelace-cielo.yaml`.
+
+### Changed
+
+- The plugin source now lives in `src/animated-background.js`; the single
+  distributed `dist/animated-background.js` is built by `tools/build.mjs` from
+  the plugin and vendored Cielo sources. The video renderer stays the default.
+- HACS metadata, add-on version and documentation updated for 1.5.0.
+
 ## [1.4.7] - 2026-12-11
 
 ### Fixed

@@ -1,8 +1,9 @@
 # Animated Background Extended for Home Assistant
 
 The **extended edition** of Animated Background for Lovelace dashboards: the
-maintained rbogdanov/Villhellm base plus local videos, first-frame posters and a
-canvas renderer. Two fixes matter most on tablets:
+maintained rbogdanov/Villhellm base plus local videos, first-frame posters, a
+canvas renderer and an optional animated Cielo weather sky (no video files
+needed). Two video-renderer fixes matter most on tablets:
 
 - **No giant PLAY glyph on Android.** The background video is never used as a
   visible `<video>` element, so WebView's default media UI cannot appear.
@@ -52,7 +53,12 @@ with a canvas, then adds the local-video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.4.7`; see `CHANGELOG.md`.
+7. **A version that says what it is.** `1.5.0`; see `CHANGELOG.md`.
+8. **Optional Cielo animated sky.** Set `renderer: cielo` to draw a live
+   weather sky (rain, snow, clouds, sun/moon, time of day) from a Home Assistant
+   `weather.*` entity instead of playing video. Cielo Weather Card 0.1.4 (MIT)
+   is bundled background-only: no weather card UI, no forecast deck, no extra
+   resource. Video remains the default renderer.
 
 Everything else - `entity`, `state_url`, views, groups, user/device filters,
 `refresh_interval`, `refresh_on_update`, `opacity`, `transparent_panel` and
@@ -210,6 +216,41 @@ used for unknown states. `transparent_panel: true` makes the dashboard cards
 transparent so the video is visible. The block also supports the upstream
 `included_users`, `views` and `groups` keys; see the upstream README for their
 YAML shape. This fork does not change their meaning.
+
+### Cielo animated sky instead of video (optional)
+
+Set `renderer: cielo` and point `entity` at a `weather.*` entity. The sky is
+drawn on a full-viewport WebGL canvas behind the dashboard and reacts to the
+current conditions, sun/moon position, and time of day. No video files or
+`state_url` entries are needed:
+
+```yaml
+animated_background:
+  renderer: cielo
+  entity: weather.home
+  transparent_panel: true
+  quality: auto
+  animations: true
+  scenery: mountains
+  parallax: true
+```
+
+- `quality`: `auto` (default, adapts to the device), `low`, `medium`, `high`
+  or `cinema`. On software-rendered browsers `auto` falls back to a still frame.
+- `animations: false` renders a still sky; `parallax: false` disables pointer
+  parallax.
+- `scenery`: `mountains`, `hills` or `none`.
+- Video-only keys (`default_url`, `state_url`, `video_cache`,
+  `refresh_interval`) are ignored in this mode. The existing
+  `transparent_panel`, `opacity`, view/group/user/device filters still apply.
+- If the configured entity is missing or is not a `weather.*` entity, the sky
+  is removed instead of showing a broken card.
+
+Cielo Weather Card is vendored under `vendor/cielo/` (MIT); see
+`vendor/cielo/NOTICE.md`. Only the background sky is exposed, not the weather
+card. The legacy video configuration above keeps working unchanged, and
+switching back is just removing `renderer: cielo` and restoring the video
+keys. A ready-made example is in [`haos/lovelace-cielo.yaml`](haos/lovelace-cielo.yaml).
 
 ## How the local videos work
 

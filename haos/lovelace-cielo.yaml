@@ -1,0 +1,11 @@
+# Cielo animated sky example for the Animated Background Extended dashboard.
+# Copy this whole animated_background block into your dashboard's raw configuration.
+# No video files, state_url mapping or video_cache are needed for this mode.
+animated_background:
+  renderer: cielo
+  entity: weather.tomorrow_io_dom_daily
+  transparent_panel: true
+  quality: auto
+  animations: true
+  scenery: mountains
+  parallax: true

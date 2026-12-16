@@ -1,8 +1,9 @@
 # Animowane tło Extended dla Home Assistant
 
 **Rozszerzona wersja** Animated Background dla dashboardów Lovelace: utrzymywana
-baza rbogdanov/Villhellm plus lokalne filmy, kadry pierwszej klatki i renderer
-canvas. Dwie poprawki są najważniejsze na tabletach:
+baza rbogdanov/Villhellm plus lokalne filmy, kadry pierwszej klatki, renderer
+canvas i opcjonalne animowane tło pogodowe Cielo (bez plików wideo). Dwie
+poprawki renderera wideo są najważniejsze na tabletach:
 
 - **Brak wielkiego znaku PLAY na Androidzie.** Wideo tła nie jest już widocznym
   elementem `<video>`, więc WebView nie ma gdzie narysować swojej nakładki.
@@ -51,7 +52,12 @@ potok filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.4.7`; szczegóły w `CHANGELOG.md`.
+7. **Wersja, która mówi, czym jest.** `1.5.0`; szczegóły w `CHANGELOG.md`.
+8. **Opcjonalne animowane niebo Cielo.** `renderer: cielo` rysuje pogodowe tło
+   (deszcz, śnieg, chmury, słońce/księżyc, pora dnia) na podstawie encji
+   `weather.*` zamiast odtwarzać wideo. Cielo Weather Card 0.1.4 (MIT) jest
+   dołączone wyłącznie jako tło: bez UI karty pogody, bez panelu prognozy i bez
+   osobnego resource'a. Domyślnym rendererem nadal jest wideo.
 
 Reszta - filmy zależne od stanu, `entity`, `state_url`, `video_cache`
 i `transparent_panel` - działa tak, jak opisał upstream.
@@ -203,6 +209,42 @@ używany dla nieznanych stanów. `transparent_panel: true` robi karty
 przezroczyste, żeby wideo było widoczne. Blok obsługuje też klucze upstream
 `included_users`, `views` i `groups`; ich kształt YAML opisuje README
 upstreamu. Ten fork nie zmienia ich znaczenia.
+
+### Animowane niebo Cielo zamiast wideo (opcjonalnie)
+
+Ustaw `renderer: cielo` i wskaż `entity` jako encję `weather.*`. Niebo rysuje
+się na kanwie WebGL na cały viewport za dashboardem i reaguje na bieżące warunki,
+położenie słońca/księżyca oraz porę dnia. Nie potrzebujesz plików wideo ani
+wpisów `state_url`:
+
+```yaml
+animated_background:
+  renderer: cielo
+  entity: weather.home
+  transparent_panel: true
+  quality: auto
+  animations: true
+  scenery: mountains
+  parallax: true
+```
+
+- `quality`: `auto` (domyślnie, dopasowuje się do urządzenia), `low`, `medium`,
+  `high` lub `cinema`. W przeglądarce z renderowaniem software `auto` przechodzi
+  w nieruchomą klatkę.
+- `animations: false` rysuje nieruchome niebo; `parallax: false` wyłącza
+  parallax za kursorem.
+- `scenery`: `mountains`, `hills` lub `none`.
+- Klucze wideo (`default_url`, `state_url`, `video_cache`, `refresh_interval`)
+  są w tym trybie ignorowane. `transparent_panel`, `opacity` oraz filtry
+  widoków/grup/użytkowników/urządzeń nadal działają.
+- Gdy encja jest niedostępna albo nie jest typu `weather.*`, tło znika zamiast
+  pokazywać zepsutą kartę.
+
+Cielo Weather Card jest dołączone w `vendor/cielo/` (MIT); szczegóły w
+`vendor/cielo/NOTICE.md`. Udostępniamy wyłącznie tło, nie kartę pogody. Dawna
+konfiguracja wideo działa bez zmian, a powrót to usunięcie `renderer: cielo`
+i przywrócenie kluczy wideo. Gotowy przykład jest w
+[`haos/lovelace-cielo.yaml`](haos/lovelace-cielo.yaml).
 
 ## Jak działają lokalne filmy
 

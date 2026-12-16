@@ -16,7 +16,7 @@ copy() {
   fi
 }
 
-for name in install.sh update_videos.sh sources.json lovelace.yaml configuration-snippet.yaml automation.yaml; do
+for name in install.sh update_videos.sh sources.json lovelace.yaml lovelace-cielo.yaml configuration-snippet.yaml automation.yaml; do
   copy "$root/haos/$name" "$dest/haos/$name"
 done
 copy "$root/dist/animated-background.js" "$dest/dist/animated-background.js"
