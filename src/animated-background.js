@@ -1,4 +1,4 @@
-// Animated Background 1.5.0 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
+// Animated Background 1.5.1 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
 // Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
 // or the Cielo animated weather sky (renderer: "cielo").
 
@@ -32,7 +32,7 @@ var Active_Renderer = null;
 var Active_Cielo = null;
 var Active_Cielo_Key = null;
 var Styled_Roots = new Set();
-const Animated_Background_Version = "1.5.0";
+const Animated_Background_Version = "1.5.1";
 const Video_Cache_Name = "animated-background-v1";
 const Poster_Cache_Name = "animated-background-posters-v1";
 const Video_Downloads = new Map();

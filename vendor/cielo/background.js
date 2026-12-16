@@ -90,6 +90,25 @@ class CieloSkyBackground extends CieloWeatherCard {
     super._updateFocus(true);
   }
 
+  // `auto` in the background starts at the lightest animated tier on touch
+  // tablets. The watchdog still steps down to a still frame if that is slow.
+  _isTouchTablet() {
+    const coarse = typeof window !== "undefined" && typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+    return coarse || /android|ipad|iphone|tablet/i.test(ua);
+  }
+
+  _guessQuality(r) {
+    const quality = this._config && this._config.quality;
+    const auto = !quality || quality === "auto";
+    if (auto && !r.software && this._isTouchTablet()) {
+      this._autoQuality = "lite";
+      return;
+    }
+    super._guessQuality(r);
+  }
+
   _renderGraph() {}
   _renderDaily() {}
   _updateCursor() {}

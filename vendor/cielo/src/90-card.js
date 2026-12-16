@@ -1523,7 +1523,7 @@ class CieloWeatherCard extends HTMLElement {
   _qualityName() {
     const q = this._config?.quality;
     if (q === "cinema") return this._cinemaOff ? "high" : "cinema";
-    if (q === "low" || q === "medium" || q === "high") return q;
+    if (q === "lite" || q === "low" || q === "medium" || q === "high") return q;
     return this._autoQuality || "medium";
   }
 

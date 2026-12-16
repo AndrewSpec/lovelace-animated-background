@@ -52,7 +52,7 @@ potok filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.5.0`; szczegóły w `CHANGELOG.md`.
+7. **Wersja, która mówi, czym jest.** `1.5.1`; szczegóły w `CHANGELOG.md`.
 8. **Opcjonalne animowane niebo Cielo.** `renderer: cielo` rysuje pogodowe tło
    (deszcz, śnieg, chmury, słońce/księżyc, pora dnia) na podstawie encji
    `weather.*` zamiast odtwarzać wideo. Cielo Weather Card 0.1.4 (MIT) jest
@@ -228,9 +228,15 @@ animated_background:
   parallax: true
 ```
 
-- `quality`: `auto` (domyślnie, dopasowuje się do urządzenia), `low`, `medium`,
-  `high` lub `cinema`. W przeglądarce z renderowaniem software `auto` przechodzi
-  w nieruchomą klatkę.
+- `quality`: `auto` (domyślnie, dopasowuje się do urządzenia), `lite`, `low`,
+  `medium`, `high` lub `cinema`. W przeglądarce z renderowaniem software `auto`
+  przechodzi w nieruchomą klatkę. Z `auto` tablety dotykowe zaczynają od `lite`
+  (ćwierć rozdzielczości, DPR 1x, 12 kroków shadera, 15 fps), a watchdog nadal
+  może zejść do nieruchomej klatki, gdy urządzenie nie wyrabia. Lepiej zostawić
+  `auto` niż wpinać `lite` na stałe, bo wybrana jakość wyłącza ten mechanizm.
+  Na słabym tablecie warto też wyłączyć autoodtwarzanie YouTube i zamienić
+  stale działające kafle kamer na migawki — kilka równoczesnych dekoderów
+  wideo zwykle obciąża urządzenie bardziej niż samo tło.
 - `animations: false` rysuje nieruchome niebo; `parallax: false` wyłącza
   parallax za kursorem.
 - `scenery`: `mountains`, `hills` lub `none`.
