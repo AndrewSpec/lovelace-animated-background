@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(process.env.ANIMATED_BACKGROUND_SOURCE || path.join(__dirname, '../dist/animated-background.js'), 'utf8')
   .replace(/\nrun\(\);/, '\n');
+const pluginSource = fs.readFileSync(path.join(__dirname, '../src/animated-background.js'), 'utf8');
 
 function setup(storage = new Map()) {
   const entries = new Map();
@@ -35,6 +36,8 @@ function setup(storage = new Map()) {
     createElement(tag) {
       return {
         tagName: tag.toUpperCase(), style: {}, listeners: {}, paused: true,
+        dataset: {}, children: [], parentNode: null,
+        appendChild(child) { this.children.push(child); child.parentNode = this; },
         readyState: 2, videoWidth: 1920, videoHeight: 1080, currentTime: 0,
         drawCalls: 0,
         toBlob(callback) { callback(new Blob(['jpeg'], { type: 'image/jpeg' })); },
@@ -493,7 +496,7 @@ test('F5 uses last selected video and changes synchronously to the selected cach
 
 
 test('the frontend never picks a poster frame at random', () => {
-  assert.equal(source.includes('Math.random'), false);
+  assert.equal(pluginSource.includes('Math.random'), false);
 });
 
 test('repository is packaged for the Home Assistant Marketplace', () => {
@@ -515,5 +518,83 @@ test('state video choice is deterministic for the day and does not use a removed
   const second = ctx.pickDaily(['/a.mp4', '/b.mp4', '/c.mp4'], 'rainy');
   assert.equal(first, second);
   assert.ok(['/a.mp4', '/b.mp4', '/c.mp4'].includes(first));
-  assert.equal(source.includes('randomIntFromInterval'), false);
+  assert.equal(pluginSource.includes('randomIntFromInterval'), false);
+});
+
+test('cielo renderer mounts the sky element with background-only options and cleans it up', () => {
+  const { ctx } = setup();
+  const root = {
+    nodes: new Map(),
+    getElementById(id) { const element = this.nodes.get(id); return element && !element.removed ? element : undefined; },
+    appendChild(element) { this.nodes.set(element.id, element); element.parentNode = this; }
+  };
+  const sky = {
+    tagName: 'CIELO-SKY-BACKGROUND', attrs: {}, config: undefined,
+    setAttribute(key, value) { this.attrs[key] = value; },
+    setConfig(config) { this.config = config; this.configCalls = (this.configCalls || 0) + 1; },
+    remove() { this.removed = true; }
+  };
+  let hassValue;
+  Object.defineProperty(sky, 'hass', {
+    get() { return hassValue; },
+    set(value) { hassValue = value; }
+  });
+  const create = ctx.document.createElement;
+  ctx.document.createElement = tag => tag === 'cielo-sky-background' ? sky : create(tag);
+  ctx.Hui = { shadowRoot: root };
+  ctx.Haobj = { states: {} };
+  ctx.currentConfig = () => ({
+    renderer: 'cielo', entity: 'weather.home', quality: 'high',
+    animations: false, scenery: 'hills', parallax: false,
+    state_url: 'rainy', default_url: '/ignored.mp4', refresh_interval: 5
+  });
+  ctx.enabled = () => true;
+  ctx.processDefaultBackground = () => {};
+
+  ctx.renderBackgroundHTML();
+
+  const wrap = root.getElementById('cielo-background');
+  assert.ok(wrap);
+  assert.equal(sky.parentNode, wrap);
+  assert.deepEqual(JSON.parse(JSON.stringify(sky.config)), {
+    entity: 'weather.home', quality: 'high', animations: false,
+    scenery: 'hills', parallax: false
+  });
+  assert.equal(sky.hass, ctx.Haobj);
+  assert.equal(ctx.Active_Renderer, 'cielo');
+  assert.equal(root.getElementById('background-video'), undefined);
+  const style = root.getElementById('animated-bg-style');
+  assert.match(style.textContent, /#cielo-background/);
+  assert.ok(!style.textContent.includes('background-video'));
+
+  const nextHass = { states: {} };
+  ctx.Haobj = nextHass;
+  ctx.renderBackgroundHTML();
+  assert.equal(sky.configCalls, 1);
+  assert.equal(sky.hass, nextHass);
+  assert.equal(root.getElementById('cielo-background'), wrap);
+
+  ctx.cleanupDOM();
+  assert.ok(sky.removed);
+  assert.equal(ctx.Active_Renderer, null);
+  assert.equal(root.getElementById('cielo-background'), undefined);
+  assert.equal(root.getElementById('animated-bg-style'), undefined);
+});
+
+test('cielo mode requires a weather entity and falls back cleanly when missing', () => {
+  const { ctx } = setup();
+  const root = {
+    nodes: new Map(),
+    getElementById(id) { return this.nodes.get(id); },
+    appendChild(element) { this.nodes.set(element.id, element); element.parentNode = this; }
+  };
+  ctx.Hui = { shadowRoot: root };
+  ctx.currentConfig = () => ({ renderer: 'cielo', entity: 'sensor.not_weather' });
+  ctx.enabled = () => true;
+  ctx.processDefaultBackground = () => { calls = true; };
+  let calls = false;
+  ctx.renderBackgroundHTML();
+  assert.equal(calls, true);
+  assert.equal(root.getElementById('cielo-background'), undefined);
+  assert.equal(ctx.Active_Renderer, null);
 });

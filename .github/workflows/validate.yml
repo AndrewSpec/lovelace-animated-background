@@ -17,6 +17,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Frontend bundle is up to date
+        run: node tools/build.mjs --check
+
       - name: Check frontend syntax
         run: node --check dist/animated-background.js
 
