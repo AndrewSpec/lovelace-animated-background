@@ -4,6 +4,22 @@ All notable changes to this fork. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork uses its own
 `1.x` versions and does not renumber rbogdanov's date-tagged releases.
 
+## [1.5.1] - 2026-12-16
+
+### Added
+
+- Explicit `quality: lite` for the Cielo background.
+- In `quality: auto`, touch tablets start at `lite`; the existing performance
+  watchdog still falls back to a still frame if needed.
+
+### Changed
+
+- `lite` now caps the render pixel ratio at 1, cutting the sky canvas to about
+  480x300 on a 1920x1200 HiDPI tablet. Desktop `auto` selection is unchanged.
+- Documentation explains the tablet behaviour and recommends replacing
+  always-live camera tiles and YouTube autoplay with lighter alternatives on
+  slow tablets.
+
 ## [1.5.0] - 2026-12-16
 
 ### Added

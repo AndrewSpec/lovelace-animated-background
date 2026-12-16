@@ -1,5 +1,5 @@
 /*!
- * Animated Background 1.5.0 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
+ * Animated Background 1.5.1 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
  * Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
  * and the Cielo Weather Card 0.1.4 animated sky (MIT, https://github.com/fabioscarparo/cielo-weather-card).
  */
@@ -2012,7 +2012,7 @@ void main() {
 // reduced-resolution volumetric cloud pass in an RGBA16F history buffer before compositing.
 
 const QUALITY = {
-  lite: { scale: 0.25, steps: 12, light: 1, fps: 15 },
+  lite: { scale: 0.25, steps: 12, light: 1, fps: 15, dpr: 1 },
   low: { scale: 0.34, steps: 16, light: 2, fps: 24 },
   medium: { scale: 0.5, steps: 26, light: 3, fps: 30 },
   high: { scale: 0.72, steps: 40, light: 4, fps: 60 },
@@ -4372,7 +4372,7 @@ class CieloWeatherCard extends HTMLElement {
   _qualityName() {
     const q = this._config?.quality;
     if (q === "cinema") return this._cinemaOff ? "high" : "cinema";
-    if (q === "low" || q === "medium" || q === "high") return q;
+    if (q === "lite" || q === "low" || q === "medium" || q === "high") return q;
     return this._autoQuality || "medium";
   }
 
@@ -4772,6 +4772,25 @@ class CieloSkyBackground extends CieloWeatherCard {
     super._updateFocus(true);
   }
 
+  // `auto` in the background starts at the lightest animated tier on touch
+  // tablets. The watchdog still steps down to a still frame if that is slow.
+  _isTouchTablet() {
+    const coarse = typeof window !== "undefined" && typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+    return coarse || /android|ipad|iphone|tablet/i.test(ua);
+  }
+
+  _guessQuality(r) {
+    const quality = this._config && this._config.quality;
+    const auto = !quality || quality === "auto";
+    if (auto && !r.software && this._isTouchTablet()) {
+      this._autoQuality = "lite";
+      return;
+    }
+    super._guessQuality(r);
+  }
+
   _renderGraph() {}
   _renderDaily() {}
   _updateCursor() {}
@@ -4792,7 +4811,7 @@ if (!window.customElements.get(SKY_BACKGROUND_TAG)) {
 }
 })();
 
-// Animated Background 1.5.0 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
+// Animated Background 1.5.1 - fork of rbogdanov/lovelace-animated-background (5c7f48f).
 // Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
 // or the Cielo animated weather sky (renderer: "cielo").
 
@@ -4826,7 +4845,7 @@ var Active_Renderer = null;
 var Active_Cielo = null;
 var Active_Cielo_Key = null;
 var Styled_Roots = new Set();
-const Animated_Background_Version = "1.5.0";
+const Animated_Background_Version = "1.5.1";
 const Video_Cache_Name = "animated-background-v1";
 const Poster_Cache_Name = "animated-background-posters-v1";
 const Video_Downloads = new Map();

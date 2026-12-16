@@ -53,7 +53,7 @@ with a canvas, then adds the local-video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.5.0`; see `CHANGELOG.md`.
+7. **A version that says what it is.** `1.5.1`; see `CHANGELOG.md`.
 8. **Optional Cielo animated sky.** Set `renderer: cielo` to draw a live
    weather sky (rain, snow, clouds, sun/moon, time of day) from a Home Assistant
    `weather.*` entity instead of playing video. Cielo Weather Card 0.1.4 (MIT)
@@ -235,8 +235,14 @@ animated_background:
   parallax: true
 ```
 
-- `quality`: `auto` (default, adapts to the device), `low`, `medium`, `high`
-  or `cinema`. On software-rendered browsers `auto` falls back to a still frame.
+- `quality`: `auto` (default, adapts to the device), `lite`, `low`, `medium`,
+  `high` or `cinema`. On software-rendered browsers `auto` falls back to a still
+  frame. With `auto`, touch tablets start at `lite` (quarter resolution, 1x DPR,
+  12 shader steps, 15 fps) and the watchdog still drops to a still frame if the
+  device cannot keep up. Prefer `auto` over pinning `lite`, because a pinned
+  tier disables that fallback. On slow tablets also consider turning off
+  YouTube autoplay and replacing permanently live camera tiles with snapshots;
+  several simultaneous video decoders are usually the heavier load.
 - `animations: false` renders a still sky; `parallax: false` disables pointer
   parallax.
 - `scenery`: `mountains`, `hills` or `none`.

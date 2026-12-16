@@ -4,7 +4,7 @@
 // reduced-resolution volumetric cloud pass in an RGBA16F history buffer before compositing.
 
 const QUALITY = {
-  lite: { scale: 0.25, steps: 12, light: 1, fps: 15 },
+  lite: { scale: 0.25, steps: 12, light: 1, fps: 15, dpr: 1 },
   low: { scale: 0.34, steps: 16, light: 2, fps: 24 },
   medium: { scale: 0.5, steps: 26, light: 3, fps: 30 },
   high: { scale: 0.72, steps: 40, light: 4, fps: 60 },
