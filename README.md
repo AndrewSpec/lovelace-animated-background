@@ -1,9 +1,10 @@
 # Animated Background Extended for Home Assistant
 
-The **extended edition** of Animated Background for Lovelace dashboards: the
-maintained rbogdanov/Villhellm base plus local videos, first-frame posters, a
-canvas renderer and an optional animated Cielo weather sky (no video files
-needed). Two video-renderer fixes matter most on tablets:
+**Animated Background Extended for Home Assistant**: a clean-room Lovelace
+plugin with local videos, first-frame posters, a canvas renderer and an optional
+animated Cielo weather sky (no video files needed). It keeps the familiar
+`animated_background:` configuration syntax. Two video-renderer details matter
+most on tablets:
 
 - **No giant PLAY glyph on Android.** The background video is never used as a
   visible `<video>` element, so WebView's default media UI cannot appear.
@@ -20,21 +21,21 @@ Videos live on the Home Assistant host (`/config/www/animated-background`) and
 are served from `/local/...`. A weekly automation refreshes them, so the browser
 does not have to download them from the internet again.
 
-This repository is a fork of
-[rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background),
-the maintained continuation of Villhellm's original project. rbogdanov's fork is
-where the HA 2026.x fixes live; the original has not been updated for years and
-its author has passed away. See [What changed](#what-changed-in-this-fork) below.
+From version 1.6.0 the plugin source is an independent implementation with no
+code from the unlicensed projects that inspired it. Compatibility with the
+familiar configuration keys is intentional, and the original authors are
+credited in [Credits and licence](#credits-and-licence). See
+[What this implementation adds](#what-this-implementation-adds) below.
 
 ---
 
-## What changed in this fork
+## What this implementation adds
 
-The base is rbogdanov's `master` at commit `5c7f48f` (release 2026.11.05). That
-code still renders the background through a hidden iframe with a native
-`<video>`; on Android WebView this is what draws the large PLAY overlay. This
-fork keeps rbogdanov's configuration surface and replaces only that renderer
-with a canvas, then adds the local-video pipeline:
+The plugin implements the complete `animated_background:` configuration
+surface itself: dashboard view resolution, state mapping, user/device filters
+and refresh handling. Instead of an iframe with a visible `<video>` (which draws
+the large PLAY overlay on Android WebView), it uses a hidden decoder, a canvas
+renderer and its own poster and video pipeline:
 
 1. **Poster is keyed by video URL.** Starting the dashboard with a different
    state (or after the automation replaced a file) shows the matching poster
@@ -53,16 +54,17 @@ with a canvas, then adds the local-video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.5.1`; see `CHANGELOG.md`.
+7. **A version that says what it is.** `1.6.0`; see `CHANGELOG.md`.
 8. **Optional Cielo animated sky.** Set `renderer: cielo` to draw a live
    weather sky (rain, snow, clouds, sun/moon, time of day) from a Home Assistant
    `weather.*` entity instead of playing video. Cielo Weather Card 0.1.4 (MIT)
    is bundled background-only: no weather card UI, no forecast deck, no extra
    resource. Video remains the default renderer.
 
-Everything else - `entity`, `state_url`, views, groups, user/device filters,
-`refresh_interval`, `refresh_on_update`, `opacity`, `transparent_panel` and
-`video_cache` - keeps the meaning documented by rbogdanov.
+Configuration keys such as `entity`, `state_url`, views, groups, user/device
+filters, `refresh_interval`, `refresh_on_update`, `opacity`,
+`transparent_panel` and `video_cache` keep their original meaning for
+compatibility.
 
 ## Requirements
 
@@ -213,9 +215,9 @@ animated_background:
 
 `entity` selects a state; `state_url` maps states to files; `default_url` is
 used for unknown states. `transparent_panel: true` makes the dashboard cards
-transparent so the video is visible. The block also supports the upstream
-`included_users`, `views` and `groups` keys; see the upstream README for their
-YAML shape. This fork does not change their meaning.
+transparent so the video is visible. The block also supports the
+`included_users`, `views` and `groups` keys; their YAML shape follows the
+original Animated Background format.
 
 ### Cielo animated sky instead of video (optional)
 
@@ -279,12 +281,12 @@ keys. A ready-made example is in [`haos/lovelace-cielo.yaml`](haos/lovelace-ciel
 
 The card accepts a URL. `/local` is served by Home Assistant itself, works in
 the tablet WebView without extra auth, and keeps the cache warm. A `file:`
-source would need a backend service, which is exactly the slow path this fork
+source would need a backend service, which is exactly the slow path this project
 removes.
 
 ## Android tablet: first start and expectations
 
-The PLAY glyph comes from the native media element. This fork removes it, but
+The PLAY glyph comes from the native media element. This plugin removes it, but
 the poster only exists after the first successful frame capture:
 
 1. Force-stop the **Home Assistant** app (not just close it).
@@ -294,7 +296,7 @@ the poster only exists after the first successful frame capture:
 
 The first frame is rendered at up to 1920 px into a JPEG (quality 0.92, or 0.86
 when the data URL exceeds 1M characters). Each poster costs roughly 80-200 kB of
-localStorage; the fork keeps 3 sharp posters and 32 cached videos, so the
+localStorage; the plugin keeps 3 sharp posters and 32 cached videos, so the
 footprint stays bounded.
 
 ## Automation
@@ -369,19 +371,21 @@ bash -n haos/install.sh install.sh addon/run.sh
 shellcheck haos/install.sh install.sh haos/update_videos.sh addon/run.sh
 ```
 
-The frontend is a single ES module with no build step; `dist/` is the source
-that is served. Keep it that way - a build pipeline would make the one-line
-install and HACS distribution harder.
+The frontend is built from `src/animated-background.js` and the vendored Cielo
+modules in `vendor/cielo/` into `dist/animated-background.js` by
+`tools/build.mjs`; run the build before committing changes to `src/`. The
+add-on copies the same file with `tools/sync-addon-assets.sh`.
 
 ## Credits and licence
 
-- Base: [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background), commit `5c7f48f`.
-- Original project: [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background); the author has passed away, so the maintained line is rbogdanov's fork.
-- The upstream repositories do not ship a licence file. This fork keeps the
-  original credits and releases **its own original additions** under the MIT
-  licence in [`LICENSE`](LICENSE); the parts derived from rbogdanov and
-  Villhellm stay the property of their authors and are not relicensed. If you
-  are an upstream author and want this changed, open an issue. See
-  [`NOTICE.md`](NOTICE.md).
+- Configuration compatibility and inspiration:
+  [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background)
+  and [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background).
+  No code from those repositories is included in version 1.6.0 and later.
+- From 1.6.0 the plugin is an independent implementation, released under the
+  MIT licence in [`LICENSE`](LICENSE). Earlier releases were forks and are not
+  relicensed; see [`NOTICE.md`](NOTICE.md).
+- Cielo Weather Card 0.1.4 (MIT) by Fabio Scarparo is vendored in
+  `vendor/cielo/`; see `vendor/cielo/LICENSE` and `vendor/cielo/NOTICE.md`.
 - The example videos are hosted on the flixel CDN and are not
   part of this repository; the installer downloads them at runtime.

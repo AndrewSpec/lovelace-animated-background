@@ -1,31 +1,27 @@
 # Notice
 
-This repository is a modified version of
-[rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background),
-which is itself a continuation of
-[Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background).
+Animated Background Extended is an independent implementation for Home
+Assistant. Starting with version 1.6.0, the plugin source and the distributed
+`dist/animated-background.js` contain no code from
+[Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background)
+or its continuation
+[rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background).
 
-The original author, Villhellm, has passed away and the original repository is
-no longer maintained. rbogdanov and imonlinux keep the project working with
-current Home Assistant releases; their code, configuration keys and credits are
-preserved here.
+The original idea and the familiar `animated_background:` configuration keys
+come from those projects. Credit for the original work belongs to Villhellm
+and to the maintainers of the continuation, rbogdanov and imonlinux.
+Compatibility with that configuration format is intentional; no upstream code
+is included.
 
-None of these repositories ship a license file. That means the authors have not
-granted a formal license for redistribution or modification. This fork:
+Releases and commits before 1.6.0 were created as a fork and did use code from
+those unlicensed repositories. They remain in git history for transparency,
+but they are not part of version 1.6.0 and are not relicensed by this
+repository's MIT `LICENSE`.
 
-- keeps the upstream name, structure and credits;
-- documents every change it makes (see `README.md` and `CHANGELOG.md`);
-- is published for the Home Assistant community in good faith, with the
-  original authors and maintainers credited.
+The vendored Cielo Weather Card (background-only, version 0.1.4) is MIT
+licensed by Fabio Scarparo. Its license and notice are kept in
+`vendor/cielo/LICENSE` and `vendor/cielo/NOTICE.md`.
 
-If you are a copyright holder and you do not want this fork to be published,
-open an issue in this repository and it will be taken down or relicensed to your
-terms.
-
-The MIT `LICENSE` in this repository applies to the original contributions of
-AndrewSpec and contributors. It does not relicense code that remains derived
-from the upstream projects; those parts stay under their authors' terms.
-
-The example background videos are hosted by the flixel CDN. They are not part of
-this repository and are downloaded at runtime by the user. Their rights belong
-to their respective authors.
+The example background videos are hosted by the flixel CDN. They are not part
+of this repository and are downloaded at runtime by the user. Their rights
+belong to their respective authors.
