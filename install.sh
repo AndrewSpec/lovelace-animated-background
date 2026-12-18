@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-line installer for the Animated Background fork.
+# One-line installer for Animated Background Extended.
 #
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)"
 #

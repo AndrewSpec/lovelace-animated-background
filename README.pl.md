@@ -1,9 +1,10 @@
 # Animowane tło Extended dla Home Assistant
 
-**Rozszerzona wersja** Animated Background dla dashboardów Lovelace: utrzymywana
-baza rbogdanov/Villhellm plus lokalne filmy, kadry pierwszej klatki, renderer
-canvas i opcjonalne animowane tło pogodowe Cielo (bez plików wideo). Dwie
-poprawki renderera wideo są najważniejsze na tabletach:
+**Animated Background Extended dla Home Assistant**: samodzielny plugin do
+dashboardów Lovelace z lokalnymi filmami, kadrami pierwszej klatki, rendererem
+canvas i opcjonalnym animowanym tłem pogodowym Cielo (bez plików wideo).
+Zachowuje znaną składnię konfiguracji `animated_background:`. Dwa szczegóły
+renderera wideo są najważniejsze na tabletach:
 
 - **Brak wielkiego znaku PLAY na Androidzie.** Wideo tła nie jest już widocznym
   elementem `<video>`, więc WebView nie ma gdzie narysować swojej nakładki.
@@ -20,19 +21,19 @@ Filmy leżą na hoście Home Assistant (`/config/www/animated-background`) i są
 serwowane z `/local/...`. Cotygodniowa automatyzacja odświeża je, więc
 przeglądarka nie pobiera ich ponownie z internetu.
 
-To fork projektu
-[rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background),
-czyli utrzymywanej kontynuacji oryginału Villhellma. Poprawki dla HA 2026.x są
-właśnie tam; oryginał nie jest aktualizowany od lat, a jego autor zmarł.
-Zobacz [Co zmieniono](#co-zmieniono-w-tym-forku).
+Od wersji 1.6.0 źródła pluginu to samodzielna implementacja bez kodu
+z nielicencjonowanych projektów, które ją zainspirowały. Zgodność ze znanymi
+kluczami konfiguracji jest celowa, a oryginalni autorzy są wymienieni
+w sekcji [Podziękowania i licencja](#podziękowania-i-licencja). Zobacz
+[Co dodaje ta implementacja](#co-dodaje-ta-implementacja).
 
-## Co zmieniono w tym forku
+## Co dodaje ta implementacja
 
-Bazą jest `master` rbogdanova w commicie `5c7f48f` (wydanie 2026.11.05). Ten kod
-nadal renderuje tło przez ukrytą ramkę iframe z natywnym `<video>`; to właśnie on
-rysuje na Androidzie duży znak PLAY. Ten fork zachowuje powierzchnię konfiguracji
-rbogdanova i podmienia tylko renderer na canvas, a następnie dokłada lokalny
-potok filmów:
+Plugin samodzielnie implementuje pełną powierzchnię konfiguracji
+`animated_background:`: wybór widoku dashboardu, mapowanie stanów, filtry
+użytkowników/urządzeń i odświeżanie. Zamiast ramki iframe z widocznym
+`<video>` (która rysuje na Androidzie duży znak PLAY) używa ukrytego
+dekodera, renderera canvas oraz własnego potoku kadrów i filmów:
 
 1. **Kadr jest przypisany do URL-a filmu.** Start dashboardu w innym stanie (albo
    po podmianie pliku przez automatyzację) pokazuje pasujący kadr, a nie losową
@@ -52,15 +53,16 @@ potok filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.5.1`; szczegóły w `CHANGELOG.md`.
+7. **Wersja, która mówi, czym jest.** `1.6.0`; szczegóły w `CHANGELOG.md`.
 8. **Opcjonalne animowane niebo Cielo.** `renderer: cielo` rysuje pogodowe tło
    (deszcz, śnieg, chmury, słońce/księżyc, pora dnia) na podstawie encji
    `weather.*` zamiast odtwarzać wideo. Cielo Weather Card 0.1.4 (MIT) jest
    dołączone wyłącznie jako tło: bez UI karty pogody, bez panelu prognozy i bez
    osobnego resource'a. Domyślnym rendererem nadal jest wideo.
 
-Reszta - filmy zależne od stanu, `entity`, `state_url`, `video_cache`
-i `transparent_panel` - działa tak, jak opisał upstream.
+Klucze konfiguracji, takie jak `entity`, `state_url`, filmy zależne od stanu,
+`video_cache` i `transparent_panel`, zachowują swoje pierwotne znaczenie dla
+zgodności.
 
 ## Wymagania
 
@@ -206,9 +208,9 @@ animated_background:
 
 `entity` wybiera stan; `state_url` mapuje stany na pliki; `default_url` jest
 używany dla nieznanych stanów. `transparent_panel: true` robi karty
-przezroczyste, żeby wideo było widoczne. Blok obsługuje też klucze upstream
-`included_users`, `views` i `groups`; ich kształt YAML opisuje README
-upstreamu. Ten fork nie zmienia ich znaczenia.
+przezroczyste, żeby wideo było widoczne. Blok obsługuje też klucze
+`included_users`, `views` i `groups`; ich kształt YAML jest zgodny
+z oryginalnym formatem Animated Background.
 
 ### Animowane niebo Cielo zamiast wideo (opcjonalnie)
 
@@ -270,7 +272,7 @@ i przywrócenie kluczy wideo. Gotowy przykład jest w
 
 ## Tablet z Androidem: pierwszy start
 
-Znak PLAY pochodzi z natywnego elementu mediów. Ten fork go usuwa, ale kadr
+Znak PLAY pochodzi z natywnego elementu mediów. Ten plugin go usuwa, ale kadr
 istnieje dopiero po pierwszym udanym przechwyceniu klatki:
 
 1. Wymuś zatrzymanie aplikacji **Home Assistant** (nie tylko zamknij).
@@ -280,7 +282,7 @@ istnieje dopiero po pierwszym udanym przechwyceniu klatki:
 
 Pierwsza klatka jest renderowana do 1920 px jako JPEG (jakość 0.92 lub 0.86,
 gdy data URL przekracza 1 mln znaków). Jeden kadr to zwykle 80-200 kB
-localStorage; fork trzyma 3 ostre kadry i 32 filmy w cache, więc rozmiar jest
+localStorage; plugin trzyma 3 ostre kadry i 32 filmy w cache, więc rozmiar jest
 ograniczony.
 
 ## Automatyzacja
@@ -355,17 +357,22 @@ bash -n haos/install.sh install.sh addon/run.sh
 shellcheck haos/install.sh install.sh haos/update_videos.sh addon/run.sh
 ```
 
-Frontend to jeden moduł ES bez kroku budowania; `dist/` jest tym, co jest
-serwowane. Tak zostaje - pipeline budowania utrudniłby instalację jedną komendą
-i dystrybucję przez HACS.
+Frontend jest budowany z `src/animated-background.js` oraz dołączonych modułów
+Cielo z `vendor/cielo/` do `dist/animated-background.js` przez
+`tools/build.mjs`; przed commitem zmian w `src/` uruchom build. Dodatek kopiuje
+ten sam plik przez `tools/sync-addon-assets.sh`.
 
 ## Podziękowania i licencja
 
-- Baza: [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background), commit `5c7f48f`.
-- Oryginał: [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background); autor zmarł, więc utrzymywaną linią jest fork rbogdanova.
-- Repozytorium upstream nie zawiera pliku licencji. Fork zachowuje oryginalne
-  podziękowania i publikuje zmodyfikowany kod z uznaniem pracy autora; jeśli
-  jesteś autorem upstreamu i chcesz to zmienić, otwórz issue. Szczegóły w
-  [`NOTICE.md`](NOTICE.md).
+- Zgodność konfiguracji i inspiracja:
+  [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background)
+  i [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background).
+  W wersji 1.6.0 i późniejszych nie ma kodu z tych repozytoriów.
+- Od wersji 1.6.0 plugin jest samodzielną implementacją na licencji MIT
+  z [`LICENSE`](LICENSE). Wcześniejsze wydania były forkiem i nie są objęte
+  nową licencją; szczegóły w [`NOTICE.md`](NOTICE.md).
+- Cielo Weather Card 0.1.4 (MIT) Fabia Scarparo jest dołączona w
+  `vendor/cielo/`; licencja i notice znajdują się w `vendor/cielo/LICENSE`
+  i `vendor/cielo/NOTICE.md`.
 - Przykładowe filmy są hostowane na CDN flixel i nie są częścią
   tego repozytorium; instalator pobiera je w czasie działania.

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(process.env.ANIMATED_BACKGROUND_SOURCE || path.join(__dirname, '../dist/animated-background.js'), 'utf8')
-  .replace(/\nrun\(\);/, '\n');
+  .replace(/\nbootPlugin\(\);/, '\n');
 const pluginSource = fs.readFileSync(path.join(__dirname, '../src/animated-background.js'), 'utf8');
 
 function setup(storage = new Map()) {
@@ -179,7 +179,7 @@ test('black document floor is installed before HA starts and removed when disabl
   const { ctx } = setup();
   const style = ctx.document.getElementById('animated-bg-page-style');
   assert.match(style.textContent, /background: #000 none .* !important/);
-  ctx.cleanupDOM();
+  ctx.clearBackgroundDom();
   assert.ok(style.removed);
   assert.equal(ctx.document.getElementById('animated-bg-page-style'), undefined);
 });
@@ -541,17 +541,17 @@ test('cielo renderer mounts the sky element with background-only options and cle
   });
   const create = ctx.document.createElement;
   ctx.document.createElement = tag => tag === 'cielo-sky-background' ? sky : create(tag);
-  ctx.Hui = { shadowRoot: root };
-  ctx.Haobj = { states: {} };
-  ctx.currentConfig = () => ({
+  ctx.BackgroundApp.ui = { shadowRoot: root };
+  ctx.BackgroundApp.hass = { states: {} };
+  ctx.resolveActiveConfig = () => ({
     renderer: 'cielo', entity: 'weather.home', quality: 'high',
     animations: false, scenery: 'hills', parallax: false,
     state_url: 'rainy', default_url: '/ignored.mp4', refresh_interval: 5
   });
-  ctx.enabled = () => true;
-  ctx.processDefaultBackground = () => {};
+  ctx.backgroundVisible = () => true;
+  ctx.keepViewBackgrounds = () => {};
 
-  ctx.renderBackgroundHTML();
+  ctx.renderScene();
 
   const wrap = root.getElementById('cielo-background');
   assert.ok(wrap);
@@ -560,7 +560,7 @@ test('cielo renderer mounts the sky element with background-only options and cle
     entity: 'weather.home', quality: 'high', animations: false,
     scenery: 'hills', parallax: false
   });
-  assert.equal(sky.hass, ctx.Haobj);
+  assert.equal(sky.hass, ctx.BackgroundApp.hass);
   assert.equal(ctx.Active_Renderer, 'cielo');
   assert.equal(root.getElementById('background-video'), undefined);
   const style = root.getElementById('animated-bg-style');
@@ -568,13 +568,13 @@ test('cielo renderer mounts the sky element with background-only options and cle
   assert.ok(!style.textContent.includes('background-video'));
 
   const nextHass = { states: {} };
-  ctx.Haobj = nextHass;
-  ctx.renderBackgroundHTML();
+  ctx.BackgroundApp.hass = nextHass;
+  ctx.renderScene();
   assert.equal(sky.configCalls, 1);
   assert.equal(sky.hass, nextHass);
   assert.equal(root.getElementById('cielo-background'), wrap);
 
-  ctx.cleanupDOM();
+  ctx.clearBackgroundDom();
   assert.ok(sky.removed);
   assert.equal(ctx.Active_Renderer, null);
   assert.equal(root.getElementById('cielo-background'), undefined);
@@ -588,12 +588,12 @@ test('cielo mode requires a weather entity and falls back cleanly when missing',
     getElementById(id) { return this.nodes.get(id); },
     appendChild(element) { this.nodes.set(element.id, element); element.parentNode = this; }
   };
-  ctx.Hui = { shadowRoot: root };
-  ctx.currentConfig = () => ({ renderer: 'cielo', entity: 'sensor.not_weather' });
-  ctx.enabled = () => true;
-  ctx.processDefaultBackground = () => { calls = true; };
+  ctx.BackgroundApp.ui = { shadowRoot: root };
+  ctx.resolveActiveConfig = () => ({ renderer: 'cielo', entity: 'sensor.not_weather' });
+  ctx.backgroundVisible = () => true;
+  ctx.keepViewBackgrounds = () => { calls = true; };
   let calls = false;
-  ctx.renderBackgroundHTML();
+  ctx.renderScene();
   assert.equal(calls, true);
   assert.equal(root.getElementById('cielo-background'), undefined);
   assert.equal(ctx.Active_Renderer, null);

@@ -10,7 +10,7 @@ const read = (...parts) => readFileSync(join(root, ...parts), "utf8");
 const pkg = JSON.parse(read("package.json"));
 const cielo = JSON.parse(read("vendor/cielo/upstream.json"));
 const plugin = read("src", "animated-background.js");
-const expectedVersion = `const Animated_Background_Version = "${pkg.version}";`;
+const expectedVersion = `const PLUGIN_VERSION = "${pkg.version}";`;
 if (!plugin.includes(expectedVersion)) {
   throw new Error(`src/animated-background.js must declare ${expectedVersion}`);
 }
@@ -32,7 +32,7 @@ ${background}
 `;
 
 const out = `/*!
- * Animated Background ${pkg.version} - fork of rbogdanov/lovelace-animated-background (5c7f48f).
+ * Animated Background ${pkg.version} - independent implementation for Home Assistant.
  * Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
  * and the Cielo Weather Card ${cielo.version} animated sky (MIT, https://github.com/fabioscarparo/cielo-weather-card).
  */
