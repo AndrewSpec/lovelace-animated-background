@@ -23,7 +23,7 @@ the HACS team.
 | `hacs.json` with `name` | Root `hacs.json`; `filename` is `animated-background.js`. |
 | Built frontend in the repository | `dist/animated-background.js` (Marketplace falls back to `dist/` when a release asset with that name is absent). |
 | HACS validation passes with no `ignore` | `.github/workflows/validate.yml` job `hacs`, category `plugin`. |
-| Licence | `LICENSE` (MIT); from 1.6.0 the plugin is an independent implementation with no upstream code - see `NOTICE.md`. |
+| Licence | See `LICENSE`, `NOTICE.md` and `vendor/cielo/NOTICE.md`. The v1.6.0 review remains unresolved. |
 | Full GitHub release | [`v1.4.7`](https://github.com/AndrewSpec/lovelace-animated-background/releases/tag/v1.4.7), published from the commit that passes CI. |
 
 ## Order of operations

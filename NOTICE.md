@@ -1,22 +1,15 @@
 # Notice
 
-Animated Background Extended is an independent implementation for Home
-Assistant. Starting with version 1.6.0, the plugin source and the distributed
-`dist/animated-background.js` contain no code from
-[Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background)
-or its continuation
-[rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background).
+Animated Background Extended uses the animated_background configuration format
+introduced by [Villhellm](https://github.com/Villhellm/lovelace-animated-background)
+and continued by [rbogdanov](https://github.com/rbogdanov/lovelace-animated-background)
+and imonlinux. We thank them for the original idea and configuration design.
 
-The original idea and the familiar `animated_background:` configuration keys
-come from those projects. Credit for the original work belongs to Villhellm
-and to the maintainers of the continuation, rbogdanov and imonlinux.
-Compatibility with that configuration format is intentional; no upstream code
-is included.
-
-Releases and commits before 1.6.0 were created as a fork and did use code from
-those unlicensed repositories. They remain in git history for transparency,
-but they are not part of version 1.6.0 and are not relicensed by this
-repository's MIT `LICENSE`.
+The current source uses a scene resolver, a Home Assistant adapter and a
+per-dashboard rendering session. The project's code is offered under the
+MIT license in LICENSE. This does not relicense historical releases through
+v1.6.0. The v1.6.0 notice incorrectly described that release as independent:
+its integration layer still followed the earlier unlicensed implementation.
 
 The vendored Cielo Weather Card (background-only, version 0.1.4) is MIT
 licensed by Fabio Scarparo. Its license and notice are kept in

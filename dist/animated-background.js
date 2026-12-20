@@ -1,7 +1,75 @@
 /*!
- * Animated Background 1.6.0 - independent implementation for Home Assistant.
+ * Animated Background 2.0.0-beta.1 for Home Assistant.
  * Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
  * and the Cielo Weather Card 0.1.4 animated sky (MIT, https://github.com/fabioscarparo/cielo-weather-card).
+
+MIT License
+
+Copyright (c) 2026 AndrewSpec and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License
+
+Copyright (c) 2026 Fabio Scarparo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+# Cielo Weather Card (vendored)
+
+Source: <https://github.com/fabioscarparo/cielo-weather-card>
+Version: 0.1.4 (commit `3c11067122ae1da37b3e9aa0071fdff56b382d04`)
+License: MIT — see [LICENSE](LICENSE)
+
+The vendored modules in `src/` (`00-header.js` through `90-card.js`) match
+[the pinned upstream source](https://github.com/fabioscarparo/cielo-weather-card/tree/3c11067122ae1da37b3e9aa0071fdff56b382d04/src)
+except for two local changes:
+
+- `60-renderer.js`: The `lite` preset sets `dpr: 1`, capping the device pixel
+  ratio at 1 instead of the default 2 when sizing the rendering canvas.
+- `90-card.js`: `_qualityName()` accepts `lite` as an explicit `quality` value
+  instead of falling back to automatic quality selection or `medium`.
+
+The upstream editor and card registration modules (`95-editor.js` and
+`99-register.js`) are intentionally omitted.
+
+`background.js` is an original adaptation that subclasses `CieloWeatherCard`:
+it hides the card UI, skips forecast subscriptions and interactive listeners,
+renders the transparent full-viewport sky, and registers the custom element as
+`<cielo-sky-background>`. Cielo Weather Card is not exposed as a Lovelace card
+by this bundle.
  */
 // ---- Cielo Weather Card 0.1.4 (background-only adaptation, MIT) ----
 (function () {
@@ -4811,1322 +4879,868 @@ if (!window.customElements.get(SKY_BACKGROUND_TAG)) {
 }
 })();
 
-// Animated Background 1.6.0 - independent implementation for Home Assistant.
-// Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
-// or the Cielo animated weather sky (renderer: "cielo").
-
-const Log_Prefix = "Animated Background: ";
-const Debug_Prefix = "Animated Background DEBUG: ";
-const PLUGIN_VERSION = "1.6.0";
-const Video_Cache_Name = "animated-background-v1";
-const Poster_Cache_Name = "animated-background-posters-v1";
-const Video_Downloads = new Map();
-const Video_Retry_After = new Map();
-
-var BackgroundApp = {
-  rootConfig: null,
-  host: null,
-  panelHolder: null,
-  ui: null,
-  view: null,
-  lovelace: null,
-  hass: null,
-  debug: false,
-  booted: false,
-  viewReady: false,
-  opacity: 99,
-  backgroundTimer: null,
-  backgroundTicks: 0,
-  restartTimer: null,
-  refreshTimer: null,
-  lastState: null,
-  lastEntity: null,
-  lastUrl: null,
-  lastConfig: null,
-  lastUpdated: null,
-  observer: { view: null, hui: null, panel: null }
-};
-
-var Media_Generation = 0;
-var Active_Media = null;
-var Active_Object_URL = null;
-var Active_Canvas = null;
-var Active_Frame = null;
-var Active_Poster_Cleanup = null;
-var Active_Renderer = null;
-var Active_Cielo = null;
-var Active_Cielo_Key = null;
-var Styled_Roots = new Set();
-
-function startupPosterKey() {
-  return "animated-background-startup-v1:" + (window.location ? window.location.pathname : "/");
+(() => {
+'use strict';
+// scene.mjs
+const resolveScene = (() => {
+function list(value) {
+  return Array.isArray(value) ? value : [];
 }
-var Startup_Poster_Url = null;
-try { Startup_Poster_Url = window.localStorage.getItem(startupPosterKey() + ":selected"); } catch (error) {}
-var Startup_Poster = readStartupPoster(Startup_Poster_Url);
 
-function logStatus(message, force) {
-  if (!BackgroundApp.debug) {
-    console.log(Log_Prefix + message);
-  } else if (force) {
-    console.log(Debug_Prefix + message);
+function activeView(lovelace, pathname) {
+  const views = list(lovelace.config.views);
+  const route = String(pathname.split('/').filter(Boolean)[1] ?? lovelace.current_view ?? 0);
+  const named = views.findIndex(view => view?.path != null && String(view.path) === route);
+  const index = named >= 0 ? named : /^\d+$/.test(route) ? Number(route) : null;
+  const view = views[index];
+  return { path: String(view?.path ?? route), index, group: view?.animated_background };
+}
+
+function effectiveConfig(root, { path, index, group }) {
+  if (group === 'none') return null;
+  const { groups, views, ...base } = root;
+  const named = group && list(groups).find(item => item?.name === group);
+  const byPath = key => list(views).find(item => item?.path != null && String(item.path) === key);
+  const local = named?.config ?? byPath(path)?.config ?? (index == null ? null : byPath(String(index))?.config);
+  if (local == null) return base;
+  if (typeof local !== 'object' || Array.isArray(local)) return null;
+  // View and group sources are independent of the dashboard's state mapping.
+  const { entity, state_url, default_url, ...options } = base;
+  const config = { ...options, ...local };
+  if (local.video_cache && typeof local.video_cache === 'object' && !Array.isArray(local.video_cache)) {
+    config.video_cache = { ...options.video_cache, ...local.video_cache };
   }
-}
-
-function logDebug(message, detail, onlyWhenViewUnloaded) {
-  if (!BackgroundApp.debug) return;
-  if (onlyWhenViewUnloaded && BackgroundApp.viewReady) return;
-  console.log(Debug_Prefix + message);
-  if (detail) console.log(detail);
-}
-
-function readStartupPoster(wantedUrl) {
-  try {
-    var entries = JSON.parse(window.localStorage.getItem(startupPosterKey()) || "[]");
-    if (!Array.isArray(entries)) return null;
-    entries = entries.filter(function(entry) {
-      return entry && typeof entry.data === "string" && entry.data.length <= 1000000 &&
-        /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.data);
-    });
-    if (entries.some(function(entry) { return entry.quality === 2; })) {
-      entries = entries.filter(function(entry) { return entry.quality === 2; });
-    }
-    var match = entries.find(function(entry) { return entry.url === wantedUrl; });
-    return match ? match.data : null;
-  } catch (error) { return null; }
-}
-
-function startupBackground() {
-  return "#000 " + (Startup_Poster ? 'url("' + Startup_Poster + '")' : "none") +
-    " center / cover no-repeat fixed";
-}
-
-function makePosterCanvas(source) {
-  var width = source.videoWidth || source.naturalWidth || source.width;
-  var height = source.videoHeight || source.naturalHeight || source.height;
-  if (!width || !height) throw new Error("No decoded image for poster");
-  var thumbnail = document.createElement("canvas");
-  var scale = Math.min(1, 1920 / Math.max(width, height));
-  thumbnail.width = Math.max(1, Math.round(width * scale));
-  thumbnail.height = Math.max(1, Math.round(height * scale));
-  thumbnail.getContext("2d").drawImage(source, 0, 0, thumbnail.width, thumbnail.height);
-  return thumbnail;
-}
-
-function saveStartupPoster(source, url, config) {
-  if (cacheOptions(config).enabled === false) return;
-  try {
-    // Capture the original video, not the reduced 1280px playback canvas.
-    var thumbnail = makePosterCanvas(source);
-    var data = thumbnail.toDataURL("image/jpeg", 0.92);
-    if (data.length > 1000000) data = thumbnail.toDataURL("image/jpeg", 0.86);
-    if (data.length > 1000000) return;
-    var entries = JSON.parse(window.localStorage.getItem(startupPosterKey()) || "[]");
-    if (!Array.isArray(entries)) entries = [];
-    // Remove old low-resolution previews on the first successful new capture.
-    entries = entries.filter(function(entry) {
-      return entry && entry.quality === 2 && entry.url !== url && typeof entry.data === "string";
-    }).slice(-2);
-    entries.push({ url: url, data: data, quality: 2, width: thumbnail.width, height: thumbnail.height });
-    while (entries.length > 1 && entries.reduce(function(total, entry) { return total + entry.data.length; }, 0) > 1600000) {
-      entries.shift();
-    }
-    // Storage quotas vary: keep fewer sharp pictures rather than shrinking them.
-    while (entries.length) {
-      try {
-        window.localStorage.setItem(startupPosterKey(), JSON.stringify(entries));
-        window.localStorage.setItem(startupPosterKey() + ":selected", url);
-        Startup_Poster_Url = url;
-        Startup_Poster = data;
-        break;
-      } catch (error) {
-        if (entries.length === 1) throw error;
-        entries.shift();
-      }
-    }
-  } catch (error) {
-    logDebug("Cannot save startup image (storage unavailable or cross-origin video)", error);
-  }
-}
-
-// Paint the document floor as soon as this resource executes, before hass arrives.
-// The browser/HA startup screen BEFORE this script executes is controlled by HA's theme.
-function setPageBlack(active, plain) {
-  var style = document.getElementById("animated-bg-page-style");
-  if (active) {
-    if (!style) {
-      style = document.createElement("style");
-      style.id = "animated-bg-page-style";
-      (document.head || document.documentElement).appendChild(style);
-    }
-    style.textContent = "html, body, home-assistant { background: " +
-      (plain ? "#000" : startupBackground()) + " !important; }";
-  } else if (style) {
-    style.remove();
-  }
-}
-
-function rendererMode(config) {
-  var mode = config && config.renderer;
-  if (!mode && BackgroundApp.rootConfig && BackgroundApp.rootConfig.renderer) {
-    mode = BackgroundApp.rootConfig.renderer;
-  }
-  return String(mode || "video").toLowerCase() === "cielo" ? "cielo" : "video";
-}
-
-function cieloConfig(config) {
-  return {
-    entity: config.entity,
-    quality: config.quality || "auto",
-    animations: config.animations !== false,
-    scenery: config.scenery || "mountains",
-    parallax: config.parallax !== false
-  };
-}
-
-setPageBlack(true);
-
-// Device, view and configuration helpers.
-
-function matchesDevice(value) {
-  return navigator.userAgent.toLowerCase().includes(String(value).toLowerCase());
-}
-
-function dashboardViewPath() {
-  return window.location.pathname.split('/')[2];
-}
-
-function groupConfigFor(name) {
-  if (name === "none") {
-    return { enabled: false, reason: "current group is set to 'none'" };
-  }
-  var groups = BackgroundApp.rootConfig && BackgroundApp.rootConfig.groups;
-  if (!Array.isArray(groups)) return null;
-  for (var i = 0; i < groups.length; i++) {
-    var group = groups[i];
-    if (group && group.name && String(group.name) === String(name) && group.config) {
-      return group.config;
+  // A local allowlist or blocklist replaces the policy for that audience only.
+  for (const audience of ['users', 'devices']) {
+    const include = `included_${audience}`;
+    const exclude = `excluded_${audience}`;
+    if (include in local || exclude in local) {
+      config[include] = local[include];
+      config[exclude] = local[exclude];
     }
   }
-  return null;
+  return config;
 }
 
-function entityState(entity) {
-  var hass = BackgroundApp.hass;
-  if (!hass || !hass.states || !hass.states[entity]) return null;
-  return hass.states[entity].state;
+function allowed(included, excluded, matches) {
+  const match = item => typeof item === 'string' && item.length > 0 && matches(item.toLowerCase());
+  return (!Array.isArray(included) || included.some(match)) && !list(excluded).some(match);
 }
 
-// Resolve which background configuration applies to the current dashboard view.
-function resolveActiveConfig() {
-  var root = BackgroundApp.rootConfig;
-  var viewPath = dashboardViewPath();
-  if (!root || viewPath === undefined) return null;
-
-  var selected = (root.entity || root.default_url) ? root : null;
-
-  if (Array.isArray(root.views)) {
-    root.views.forEach(function(entry) {
-      if (entry && entry.path == viewPath) {
-        if (entry.config) {
-          selected = entry.config;
-        } else {
-          logStatus("Error, defined view has no config", true);
-        }
-      }
-    });
-  }
-
-  var lovelace = BackgroundApp.lovelace;
-  var lovelaceConfig = lovelace && lovelace.config;
-  if (lovelaceConfig && Array.isArray(lovelaceConfig.views) && viewPath) {
-    var currentView = null;
-    if (lovelaceConfig.views[lovelace.current_view]) {
-      currentView = lovelaceConfig.views[lovelace.current_view];
-    }
-    for (var i = 0; i < lovelaceConfig.views.length; i++) {
-      var definition = lovelaceConfig.views[i];
-      if (!definition) continue;
-      if (definition.path == viewPath || String(i) === String(viewPath)) {
-        currentView = definition;
-      }
-    }
-    if (currentView) {
-      var groupConfig = groupConfigFor(currentView.animated_background);
-      if (groupConfig) selected = groupConfig;
-    }
-  }
-
-  if (selected && rendererMode(selected) !== "cielo" && selected.entity) {
-    var state = entityState(selected.entity);
-    var mapped = selected.state_url && selected.state_url[state];
-    if (mapped && mapped == "none") {
-      selected = {
-        enabled: false,
-        reason: "current state('" + state + "') state_url is set to 'none'",
-        entity: selected.entity,
-        default_url: selected.default_url,
-        state_url: selected.state_url
-      };
-    }
-  }
-  return selected;
-}
-
-// Apply one user/device filter block. Returns the new enabled state.
-function applyFilterBlock(scope, state) {
-  var hass = BackgroundApp.hass;
-  if (!scope || !hass || !hass.user) return state;
-  var user = String(hass.user.name || "").toLowerCase();
-
-  if (Array.isArray(scope.excluded_devices) && scope.excluded_devices.some(matchesDevice)) {
-    if (state) logDebug("Current device is excluded", null, true);
-    state = false;
-  }
-  if (Array.isArray(scope.excluded_users) &&
-      scope.excluded_users.some(function(name) { return String(name).toLowerCase() === user; })) {
-    if (state) logDebug("Current user: " + hass.user.name + " is excluded", null, true);
-    state = false;
-  }
-  if (Array.isArray(scope.included_users)) {
-    if (scope.included_users.some(function(name) { return String(name).toLowerCase() === user; })) {
-      state = true;
-    } else {
-      if (state) logDebug("Current user: " + hass.user.name + " is not included", null, true);
-      state = false;
-    }
-  }
-  if (Array.isArray(scope.included_devices)) {
-    if (scope.included_devices.some(matchesDevice)) {
-      state = true;
-    } else {
-      if (state) logDebug("Current device is not included", null, true);
-      state = false;
-    }
-  }
-  return state;
-}
-
-function backgroundVisible() {
-  var root = BackgroundApp.rootConfig;
-  if (!root) return false;
-  var configured = root.default_url || root.entity || root.views || root.groups;
-  if (!configured) return false;
-
-  var config = resolveActiveConfig();
-  if (!BackgroundApp.hass || !config) return false;
-
-  var enabled = applyFilterBlock(root, true);
-  if (config !== root) enabled = applyFilterBlock(config, enabled);
-  if (config.enabled === false) enabled = false;
-  if (config.enabled === true) enabled = true;
-  return enabled;
-}
-
-function pickDaily(urls, key) {
-  if (!Array.isArray(urls) || !urls.length) return undefined;
-  var seed = String(key) + "|" + new Date().toISOString().slice(0, 10);
-  var hash = 0;
-  for (var i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+function dailyChoice(urls, state, now) {
+  if (!Array.isArray(urls)) return urls;
+  if (!urls.length) return null;
+  const seed = `${state || 'default'}|${now.toISOString().slice(0, 10)}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (31 * hash + seed.charCodeAt(i)) >>> 0;
   return urls[hash % urls.length];
 }
 
-function shadowRootsForBackground() {
-  var roots = new Set(Styled_Roots);
-  if (BackgroundApp.ui && BackgroundApp.ui.shadowRoot) roots.add(BackgroundApp.ui.shadowRoot);
-  if (BackgroundApp.host && BackgroundApp.host.shadowRoot) roots.add(BackgroundApp.host.shadowRoot);
-  return roots;
+function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date() }) {
+  const root = lovelace?.config?.animated_background;
+  if (!root || root.enabled === false) return null;
+  const config = effectiveConfig(root, activeView(lovelace, pathname));
+  if (!config || config.enabled === false) return null;
+
+  const agent = String(userAgent).toLowerCase();
+  const user = String(hass?.user?.name ?? '').toLowerCase();
+  if (!allowed(config.included_users, config.excluded_users, name => name === user) ||
+      !allowed(config.included_devices, config.excluded_devices, device => agent.includes(device))) return null;
+
+  const entity = hass?.states?.[config.entity];
+  const stamp = entity?.last_updated;
+  if (typeof config.renderer === 'string') config.renderer = config.renderer.toLowerCase();
+  if (config.renderer === 'cielo') {
+    if (!entity || !/^weather\..+/.test(config.entity)) return null;
+    return { kind: 'cielo', url: null, config, stamp };
+  }
+
+  const state = entity?.state;
+  const mapped = state && Object.hasOwn(config.state_url ?? {}, state) ? config.state_url[state] : null;
+  const url = dailyChoice(mapped, state, now) ?? dailyChoice(config.default_url, 'default', now);
+  if (typeof url !== 'string' || !url.trim() || url === 'none') return null;
+  const kind = /\.(mp4|webm)$/i.test(url.split(/[?#]/, 1)[0]) ? 'video' : 'image';
+  return { kind, url, config, stamp };
 }
 
-function removeBackgroundElements(ids) {
-  shadowRootsForBackground().forEach(function(root) {
-    ids.forEach(function(id) {
-      var element = root.getElementById(id);
-      if (element) element.remove();
+return resolveScene;
+})();
+
+// dashboard.mjs
+const watchDashboard = (() => {
+// HA retains provideHass receivers for the host's lifetime, without unsubscribe.
+const providers = new WeakMap();
+
+function providerFor(host) {
+  if (!host?.provideHass) return;
+  if (!providers.has(host)) {
+    const provider = { listeners: new Set() };
+    providers.set(host, provider);
+    host.provideHass({
+      set hass(value) {
+        provider.value = value;
+        for (const notify of provider.listeners) notify();
+      },
     });
-  });
+  }
+  return providers.get(host);
 }
 
-function releaseVideoBackground() {
-  releaseBackgroundMedia();
-  clearRefreshTimer();
-  removeBackgroundElements(["background-video", "animated-bg-style"]);
+// A definition might never arrive. Retain only the detachable wake-up handle.
+function afterDefinition(name, wake) {
+  window.customElements.whenDefined(name).then(() => wake.refresh?.());
 }
 
-function destroyCieloElement() {
-  if (!Active_Cielo) return;
-  if (typeof Active_Cielo.destroy === "function") {
-    try { Active_Cielo.destroy(); }
-    catch (error) { logDebug("Cannot destroy Cielo background", error); }
-  } else {
-    Active_Cielo.remove();
-  }
-  Active_Cielo = null;
-  Active_Cielo_Key = null;
-}
+function watchDashboard(emit) {
+  let frame, host, provider, panel, root, lovelace, config, shadow;
+  let dirty = true;
+  const pending = new Set();
+  const wake = { refresh };
+  const observer = new MutationObserver(refresh);
+  const events = ['location-changed', 'popstate', 'pageshow'];
+  // Lit updates can replace config without changing any DOM nodes.
+  const controller = {
+    hostUpdated() {
+      if (root.shadowRoot !== shadow || root.lovelace !== lovelace || root.lovelace?.config !== config) schedule();
+    },
+  };
 
-function releaseCieloBackground() {
-  destroyCieloElement();
-  removeBackgroundElements(["cielo-background", "animated-bg-style"]);
-}
-
-function applyTransparentPanel(current_config) {
-  var ui = BackgroundApp.ui;
-  if (!ui) return;
-  var transparentPanel = current_config.transparent_panel !== undefined ?
-    current_config.transparent_panel :
-    (BackgroundApp.rootConfig ? BackgroundApp.rootConfig.transparent_panel : false);
-  if (transparentPanel) {
-    if (!ui.shadowRoot.getElementById("animated-bg-panel-style")) {
-      var haStyle = document.createElement("style");
-      haStyle.id = "animated-bg-panel-style";
-      haStyle.innerHTML = `
-        .header {
-          background: transparent !important;
-        }
-        .toolbar {
-          background: transparent !important;
-        }`;
-      ui.shadowRoot.appendChild(haStyle);
-    }
-  } else {
-    var panelStyle = ui.shadowRoot.getElementById("animated-bg-panel-style");
-    if (panelStyle) panelStyle.remove();
-  }
-}
-
-function opacityStyle() {
-  if (BackgroundApp.opacity >= 99) return "";
-  return `
-    hui-masonry-view, hui-sections-view, hui-panel-view {
-      opacity: ${Number(BackgroundApp.opacity) / 100};
-    }`;
-}
-
-function applyCieloBackground(current_config) {
-  if (Active_Renderer !== "cielo") {
-    releaseVideoBackground();
-    Active_Renderer = "cielo";
-  }
-  setPageBlack(true, true);
-  var ui = BackgroundApp.ui;
-  if (!ui) return;
-  Styled_Roots.add(ui.shadowRoot);
-
-  var wrap = ui.shadowRoot.getElementById("cielo-background");
-  if (!wrap) {
-    destroyCieloElement();
-    wrap = document.createElement("div");
-    wrap.id = "cielo-background";
-    wrap.dataset.version = PLUGIN_VERSION;
-    wrap.setAttribute("aria-hidden", "true");
-    ui.shadowRoot.appendChild(wrap);
-  } else if (Active_Cielo && Active_Cielo.parentNode && Active_Cielo.parentNode !== wrap) {
-    destroyCieloElement();
+  function schedule() {
+    frame ??= window.requestAnimationFrame(render);
   }
 
-  var style_text = `
-    :host {
-      isolation: isolate;
-      background: #000 !important;
-      --lovelace-background: transparent !important;
-    }
-    #view, hui-view-background { background: transparent !important; }
-    #cielo-background {
-      position: fixed; inset: 0; width: 100vw; height: 100vh;
-      background: #000; z-index: -1; pointer-events: none;
-      overflow: hidden;
-    }
-    #cielo-background cielo-sky-background {
-      display: block; width: 100%; height: 100%;
-    }
-  ` + opacityStyle();
-  var style = ui.shadowRoot.getElementById("animated-bg-style");
-  if (!style) {
-    style = document.createElement("style");
-    style.id = "animated-bg-style";
-    ui.shadowRoot.appendChild(style);
+  function refresh() {
+    dirty = true;
+    schedule();
   }
-  if (style.textContent !== style_text) style.textContent = style_text;
 
-  var config = cieloConfig(current_config);
-  var key = JSON.stringify(config);
-  var sky = Active_Cielo;
-  if (!sky) {
-    sky = document.createElement("cielo-sky-background");
-    sky.setAttribute("aria-hidden", "true");
-    wrap.appendChild(sky);
-    Active_Cielo = sky;
-    Active_Cielo_Key = null;
-  }
-  if (Active_Cielo_Key !== key) {
-    if (typeof sky.setConfig === "function") {
-      sky.setConfig(config);
-      Active_Cielo_Key = key;
-    } else {
-      logDebug("Cielo sky element is not registered");
-    }
-  }
-  if (BackgroundApp.hass && sky.hass !== BackgroundApp.hass) sky.hass = BackgroundApp.hass;
-}
-
-function clearRefreshTimer() {
-  clearInterval(BackgroundApp.refreshTimer);
-  BackgroundApp.refreshTimer = null;
-}
-
-function videoFloorMarkup() {
-  return `
-    :host {
-      isolation: isolate;
-      background: ${startupBackground()} !important;
-      --lovelace-background: transparent !important;
-    }
-    #view, hui-view-background { background: transparent !important; }
-    #background-video {
-      position: fixed; inset: 0; width: 100vw; height: 100vh;
-      background: #000; z-index: -1; pointer-events: none;
-      overflow: hidden;
-    }
-    #background-video canvas, #background-video img {
-      position: absolute; inset: 0; width: 100%; height: 100%;
-      object-fit: cover; background: #000; visibility: hidden;
-      pointer-events: none;
-    }
-    #background-video video {
-      position: absolute !important; left: 0 !important; top: 0 !important;
-      width: 1px !important; height: 1px !important;
-      visibility: hidden !important; opacity: 0 !important;
-      pointer-events: none !important;
-    }
-    #background-video video::-webkit-media-controls,
-    #background-video video::-webkit-media-controls-start-playback-button {
-      display: none !important; -webkit-appearance: none;
-    }
-  ` + opacityStyle();
-}
-
-// Mount the video/image floor when the video renderer is selected.
-function mountVideoFloor(config, stateUrl) {
-  var ui = BackgroundApp.ui;
-  if (!ui) return;
-  var shadow = ui.shadowRoot;
-  var style = shadow.getElementById("animated-bg-style");
-  if (!style) {
-    style = document.createElement("style");
-    style.id = "animated-bg-style";
-    shadow.appendChild(style);
-  }
-  var markup = videoFloorMarkup();
-  if (style.textContent !== markup) style.textContent = markup;
-
-  var wrap = shadow.getElementById("background-video");
-  if (!wrap) {
-    wrap = document.createElement("div");
-    wrap.id = "background-video";
-    wrap.dataset.version = PLUGIN_VERSION;
-    wrap.style.background = startupBackground();
-    wrap.setAttribute("aria-hidden", "true");
-    shadow.appendChild(wrap);
-    Styled_Roots.add(shadow);
-  }
-  setPageBlack(true);
-
-  // Reuse the selected URL when HA recreates the view without a state change.
-  var selectedUrl = stateUrl || BackgroundApp.lastUrl;
-  if (selectedUrl && (!Active_Media || selectedUrl !== BackgroundApp.lastUrl)) {
-    BackgroundApp.lastUrl = selectedUrl;
-    setBackgroundMedia(wrap, selectedUrl, config);
-  }
-}
-
-function resolveMediaUrl(config) {
-  if (!config) return { url: "", active: false };
-  if (config.entity && config.state_url) {
-    var state = entityState(config.entity);
-    if (config.state_url[state]) {
-      if (BackgroundApp.lastState != state) {
-        BackgroundApp.viewReady = false;
-        logDebug("Configured entity " + config.entity + " is now " + state, true);
-        var raw = config.state_url[state];
-        var chosen = Array.isArray(raw) ? pickDaily(raw, state) : raw;
-        BackgroundApp.lastState = state;
-        if (BackgroundApp.hass && BackgroundApp.hass.states[config.entity]) {
-          BackgroundApp.lastUpdated = BackgroundApp.hass.states[config.entity].last_updated;
-        }
-        return { url: chosen, active: true };
-      }
-      return { url: "", active: true };
-    }
-    logDebug("No state_url found for the current state '" + state + "'. Attempting to set default_url");
-    BackgroundApp.lastState = state;
-    BackgroundApp.lastUrl = null;
-    if (config.default_url) {
-      var fallback = config.default_url;
-      return { url: Array.isArray(fallback) ? pickDaily(fallback, "default") : fallback, active: true };
-    }
-    if (!config.reason) logDebug("No default_url found, restoring lovelace theme");
-    return { url: "", active: false };
-  }
-  if (config.default_url) {
-    var direct = config.default_url;
-    return { url: Array.isArray(direct) ? pickDaily(direct, "default") : direct, active: true };
-  }
-  if (!config.reason) logDebug("No default_url found, restoring lovelace theme");
-  return { url: "", active: false };
-}
-
-// Main render entry: pick the configuration and mount the matching renderer.
-function renderScene() {
-  var config = resolveActiveConfig();
-  BackgroundApp.opacity = 99;
-  var configuredOpacity = config && config.opacity !== undefined ?
-    config.opacity :
-    (BackgroundApp.rootConfig ? BackgroundApp.rootConfig.opacity : 99);
-  if (parseInt(configuredOpacity) > 0) BackgroundApp.opacity = configuredOpacity;
-
-  if (config && rendererMode(config) === "cielo") {
-    if (!config.entity || String(config.entity).indexOf("weather.") !== 0 || !backgroundVisible()) {
-      keepViewBackgrounds(false);
-      clearBackgroundDom();
-      clearRefreshTimer();
+  const visibility = { attributeFilter: ['hidden', 'inert'] };
+  function find(node) {
+    if (node.hidden || node.inert) {
+      observer.observe(node, visibility);
       return;
     }
-    BackgroundApp.lastConfig = config;
-    clearRefreshTimer();
-    applyCieloBackground(config);
-    keepViewBackgrounds(true);
-    applyTransparentPanel(config);
-    return;
-  }
-
-  var stateUrl = "";
-  var usable = true;
-
-  // Re-render when the entity changes, even if its next state is the same.
-  if (config && config.entity && BackgroundApp.lastEntity != config.entity) {
-    BackgroundApp.lastState = null;
-  }
-  if (config != BackgroundApp.lastConfig) {
-    BackgroundApp.lastState = null;
-  }
-
-  if (config) {
-    if (config.entity && config.state_url) {
-      BackgroundApp.lastEntity = config.entity;
-      var result = resolveMediaUrl(config);
-      stateUrl = result.url;
-      usable = result.active;
-    } else if (config.default_url) {
-      var rawDefault = config.default_url;
-      stateUrl = Array.isArray(rawDefault) ? pickDaily(rawDefault, "default") : rawDefault;
-    } else {
-      if (!config.reason) logDebug("No default_url found, restoring lovelace theme");
-      usable = false;
+    const name = node.localName;
+    if (name?.includes('-') && !pending.has(name) && !window.customElements.get(name)) {
+      pending.add(name);
+      afterDefinition(name, wake);
     }
-  } else {
-    usable = false;
+    if (name === 'hui-root') return node;
+    if (node.shadowRoot) {
+      observer.observe(node.shadowRoot, { childList: true, subtree: true });
+      const match = find(node.shadowRoot);
+      if (match) return match;
+    }
+    for (const child of node.children) {
+      const match = find(child);
+      if (match) return match;
+    }
   }
 
-  if (usable) usable = backgroundVisible();
-
-  if (!usable || !config) {
-    keepViewBackgrounds(false);
-    clearBackgroundDom();
-    clearRefreshTimer();
-    return;
+  function discover() {
+    dirty = false;
+    observer.disconnect();
+    host = document.querySelector('home-assistant');
+    provider?.listeners.delete(schedule);
+    provider = providerFor(host);
+    provider?.listeners.add(schedule);
+    observer.observe(document, { childList: true, subtree: true });
+    const hiddenParent = host?.parentElement?.closest('[hidden], [inert]');
+    if (hiddenParent) observer.observe(hiddenParent, visibility);
+    panel = !hiddenParent && host ? find(host) : undefined;
+    // Once mounted, watch only the path to the panel, never the view or cards.
+    if (panel) {
+      observer.disconnect();
+      observer.observe(panel, visibility);
+      for (let el = panel.parentNode; el; el = el.parentNode || el.host) {
+        observer.observe(el, el.localName ? { childList: true, ...visibility } : { childList: true });
+      }
+    }
+    if (root !== panel) {
+      root?.removeController(controller);
+      root = panel?.addController ? panel : undefined;
+      root?.addController(controller);
+    }
   }
 
-  BackgroundApp.lastConfig = config;
-
-  if (Active_Renderer !== "video") {
-    releaseCieloBackground();
-    Active_Renderer = "video";
+  function render() {
+    frame = undefined;
+    if (dirty) discover();
+    const { pathname } = window.location;
+    const prefix = panel?.route?.prefix;
+    const active = !prefix || pathname === prefix || pathname.startsWith(prefix + '/');
+    shadow = panel?.shadowRoot;
+    const target = active && shadow ? panel : null;
+    lovelace = panel?.lovelace;
+    config = lovelace?.config;
+    emit({
+      target, lovelace: target?.lovelace, hass: provider?.value ?? host?.hass ?? target?.hass,
+      pathname, userAgent: window.navigator.userAgent, now: new Date(),
+    });
   }
 
-  if (config.refresh_interval && !BackgroundApp.refreshTimer) {
-    BackgroundApp.refreshTimer = setInterval(function() {
-      BackgroundApp.lastState = null;
-      BackgroundApp.lastUrl = null;
-      renderScene();
-    }, config.refresh_interval * 60 * 1000);
-  } else if (!config.refresh_interval) {
-    clearRefreshTimer();
-  }
-
-  mountVideoFloor(config, stateUrl);
-  // Clear theme backgrounds in the same task as mounting the black floor.
-  keepViewBackgrounds(true);
-  applyTransparentPanel(config);
+  for (const event of events) window.addEventListener(event, refresh);
+  schedule();
+  return () => {
+    wake.refresh = null;
+    for (const event of events) window.removeEventListener(event, refresh);
+    if (frame != null) window.cancelAnimationFrame(frame);
+    observer.disconnect();
+    root?.removeController(controller);
+    provider?.listeners.delete(schedule);
+  };
 }
 
-function cacheOptions(config) {
-  var root = BackgroundApp.rootConfig && BackgroundApp.rootConfig.video_cache;
-  var local = config && config.video_cache;
-  return Object.assign({ enabled: true, refresh_hours: 24, max_entries: 32 }, root, local);
+return watchDashboard;
+})();
+
+// session.mjs
+const createSession = (() => {
+function stylesheet({ opacity, transparent_panel }) {
+  const percent = Number(opacity ?? 99);
+  const alpha = percent > 0 && percent < 99 ? percent / 100 : 1;
+  return `
+    :host { isolation: isolate !important; --lovelace-background: transparent !important; }
+    .animated-background {
+      position: fixed; inset: 0; z-index: -1;
+      overflow: hidden; pointer-events: none;
+    }
+    .animated-background::after {
+      content: ''; position: absolute; inset: 0;
+      background: var(--animated-background-overlay, transparent);
+    }
+    #view, hui-view-background, hui-view, hui-masonry-view, hui-panel-view,
+    hui-sections-view, hui-sidebar-view {
+      background: transparent !important;
+    }
+    #view { opacity: ${alpha} !important; }
+    ${transparent_panel ? `
+    header, .header, #header, .toolbar, ha-top-app-bar-fixed, ha-toolbar, app-header, app-toolbar {
+      background: transparent !important;
+      --app-header-background-color: transparent;
+    }` : ''}
+  `;
 }
 
-// Persistent, per-browser cache. Expired videos remain usable while refreshed.
-async function downloadVideo(cache, url, options) {
-  if (Video_Downloads.has(url)) return Video_Downloads.get(url);
-  if ((Video_Retry_After.get(url) || 0) > Date.now()) return null;
-  var task = (async function() {
-    var controller = new AbortController();
-    var timeout = setTimeout(function() { controller.abort(); }, 20000);
+function rendererKey({ kind, url, config }) {
+  const { entity, quality, animations, parallax, scenery, video_cache } = config;
+  const options = kind === 'cielo' ? [entity, quality, animations, parallax, scenery]
+    : kind === 'video' ? [video_cache] : [];
+  return JSON.stringify([kind, url, ...options]);
+}
+
+function createSession(mount) {
+  let active;
+
+  function dispose() {
+    if (!active) return;
+    const { timer, renderer, container, style } = active;
+    active = undefined;
+    clearTimeout(timer);
     try {
-      var response = await fetch(url, {
-        mode: "cors", credentials: "same-origin", cache: "no-cache",
-        signal: controller.signal
-      });
-      if (!response.ok || response.status === 206 || response.type === "opaque") {
-        throw new Error("Video download failed: " + response.status);
-      }
-      var blob = await response.blob();
-      if (!blob.size || (blob.type && !/^(video\/|application\/octet-stream)/i.test(blob.type))) {
-        throw new Error("Response is not a video");
-      }
-      // A storage failure should not prevent playing the downloaded video.
-      try {
-        await cache.put(url, new Response(blob, { headers: {
-          "Content-Type": blob.type || "application/octet-stream",
-          "X-Animated-Cached-At": String(Date.now())
-        }}));
-        var keys = await cache.keys();
-        var limit = Math.max(1, Math.floor(Number(options.max_entries) || 8));
-        var excess = keys.length - limit;
-        for (var key of keys) {
-          if (excess <= 0) break;
-          if (key.url !== url) { await cache.delete(key); excess--; }
-        }
-      } catch (error) {
-        logDebug("Cannot persist video cache", error);
-      }
-      Video_Retry_After.delete(url);
-      return blob;
-    } catch (error) {
-      // Avoid repeatedly fetching a CORS-blocked or unavailable source.
-      Video_Retry_After.set(url, Date.now() + 5 * 60 * 1000);
-      logDebug("Video cache unavailable; retaining cached video or using source URL", error);
-      return null;
+      renderer?.dispose();
     } finally {
-      clearTimeout(timeout);
+      container.remove();
+      style.remove();
     }
-  })();
-  Video_Downloads.set(url, task);
-  try { return await task; }
-  finally { Video_Downloads.delete(url); }
-}
+  }
 
-async function cachedVideo(url, config) {
-  var options = cacheOptions(config);
-  if (options.enabled === false || !window.isSecureContext || !window.caches) return null;
-  try {
-    var absolute = new URL(url, document.baseURI);
-    if (!/^https?:$/.test(absolute.protocol)) return null;
-    absolute.hash = "";
-    var cache = await caches.open(Video_Cache_Name);
-    var response = await cache.match(absolute.href);
-    if (response) {
-      var blob = await response.blob();
-      if (blob.size) {
-        var age = Date.now() - Number(response.headers.get("X-Animated-Cached-At") || 0);
-        var hours = Number(options.refresh_hours);
-        if (!Number.isFinite(hours) || hours <= 0) hours = 24;
-        if (age >= hours * 3600000) {
-          // The next selection/reload uses the updated copy, without interrupting playback.
-          void downloadVideo(cache, absolute.href, options);
-        }
-        return blob;
-      }
+  function reconcile(scene, target, hass) {
+    const root = target?.shadowRoot;
+    if (!scene || !root) return dispose();
+
+    const key = rendererKey(scene);
+    const { config, stamp } = scene;
+    const media = scene.kind !== 'cielo';
+    const changed = media && config.refresh_on_update && active?.stamp !== stamp;
+    if (active && (active.root !== root || active.key !== key || changed ||
+      active.style.parentNode !== root || active.container.parentNode !== root)) dispose();
+
+    if (!active) {
+      const style = target.ownerDocument.createElement('style');
+      const container = target.ownerDocument.createElement('div');
+      container.className = 'animated-background';
+      container.setAttribute('aria-hidden', 'true');
+      root.append(style, container);
+      active = { root, key, style, container };
     }
-    return await downloadVideo(cache, absolute.href, options);
-  } catch (error) {
-    logDebug("Cannot read video cache; using source URL", error);
-    return null;
-  }
-}
-
-function posterCacheEnabled(config) {
-  return cacheOptions(config).enabled !== false && window.isSecureContext && !!window.caches;
-}
-
-async function storePoster(blob, url, config) {
-  if (!blob || !blob.size || !posterCacheEnabled(config)) return;
-  try {
-    var key = new URL(url, document.baseURI);
-    if (!/^https?:$/.test(key.protocol)) return;
-    key.hash = "";
-    var cache = await caches.open(Poster_Cache_Name);
-    await cache.put(key.href, new Response(blob, { headers: { "Content-Type": blob.type } }));
-    var keys = await cache.keys();
-    var limit = Math.max(1, Math.floor(Number(cacheOptions(config).max_entries) || 8));
-    var excess = keys.length - limit;
-    for (var entry of keys) {
-      if (excess <= 0) break;
-      if (entry.url !== key.href) { await cache.delete(entry); excess--; }
+    const current = active;
+    Object.assign(current, { scene, target, hass, stamp });
+    const css = stylesheet(config);
+    if (current.style.textContent !== css) current.style.textContent = css;
+    const overlay = config.background || 'transparent';
+    if (current.overlay !== overlay) {
+      current.container.style.setProperty('--animated-background-overlay', overlay);
+      current.overlay = overlay;
     }
-  } catch (error) {
-    logDebug("Cannot save loading frame", error);
-  }
-}
 
-function saveCanvasPoster(canvas, url, config, originalVideo) {
-  var source = originalVideo || canvas;
-  saveStartupPoster(source, url, config);
-  if (!posterCacheEnabled(config)) return;
-  try {
-    makePosterCanvas(source).toBlob(function(blob) { void storePoster(blob, url, config); }, "image/jpeg", 0.92);
-  } catch (error) {
-    // Direct cross-origin streams may taint the canvas. Playback still works.
-    logDebug("Loading frame cannot be exported from this source", error);
-  }
-}
-
-// Extract the exact first decoded frame from a cached video. This decoder is
-// detached and is never displayed. The frame at currentTime 0 is deterministic:
-// no random seek, so every state gets the matching first frame.
-function extractCachedFrame(blob, job) {
-  return new Promise(function(resolve) {
-    var decoder = document.createElement("video");
-    var objectURL = URL.createObjectURL(blob);
-    var done = false;
-    var finish = function(result) {
-      if (done) return;
-      done = true;
-      clearTimeout(timeout);
-      job.cancel = null;
-      decoder.onloadedmetadata = decoder.onloadeddata = decoder.onseeked = decoder.onerror = null;
-      decoder.removeAttribute("src");
-      decoder.load();
-      URL.revokeObjectURL(objectURL);
-      resolve(result || null);
-    };
-    var drawFirstFrame = function() {
+    if (!current.renderer) {
       try {
-        if (decoder.readyState < 2 || !decoder.videoWidth || !decoder.videoHeight) { finish(null); return; }
-        makePosterCanvas(decoder).toBlob(finish, "image/jpeg", 0.92);
-      } catch (error) { finish(null); }
-    };
-    var timeout = setTimeout(function() { finish(null); }, 3000);
-    job.cancel = function() { finish(null); };
-    decoder.muted = true;
-    decoder.playsInline = true;
-    decoder.preload = "auto";
-    // loadeddata means the frame at currentTime 0 is decoded and can be copied.
-    decoder.onloadeddata = drawFirstFrame;
-    decoder.onloadedmetadata = function() {
-      if (!Number.isFinite(decoder.duration) || decoder.duration <= 0) { finish(null); return; }
-      if (decoder.readyState >= 2) { drawFirstFrame(); return; }
-      // Some browsers do not seek to 0, so ask for a real seek as a fallback.
-      decoder.currentTime = 0;
-    };
-    decoder.onseeked = drawFirstFrame;
-    decoder.onerror = function() { finish(null); };
-    decoder.src = objectURL;
-  });
-}
-
-async function loadingPosterFor(url, config, wanted, job) {
-  if (!posterCacheEnabled(config)) return null;
-  try {
-    var key = new URL(url, document.baseURI).href;
-    var posters = await caches.open(Poster_Cache_Name);
-    var response = await posters.match(key);
-    if (!wanted()) return null;
-    if (response) return await response.blob();
-    // Migrate only this film's old browser cache, never another video's frame.
-    var videos = await caches.open(Video_Cache_Name);
-    var videoResponse = await videos.match(key);
-    if (!videoResponse || !wanted()) return null;
-    var videoBlob = await videoResponse.blob();
-    if (!wanted()) return null;
-    var poster = await extractCachedFrame(videoBlob, job);
-    if (poster && wanted()) void storePoster(poster, url, config);
-    return poster;
-  } catch (error) {
-    logDebug("No matching cached loading frame available", error);
-    return null;
-  }
-}
-
-function showLoadingPoster(wrap, url, config, wanted) {
-  // Once the selection is known, never keep a preview from another film.
-  var matchingStartup = readStartupPoster(url);
-  try { window.localStorage.setItem(startupPosterKey() + ":selected", url); } catch (error) {}
-  Startup_Poster_Url = url;
-  Startup_Poster = matchingStartup;
-  wrap.style.background = "#000 " + (matchingStartup ? 'url("' + matchingStartup + '")' : "none") +
-    " center / cover no-repeat fixed";
-  if (matchingStartup) return;
-  if (!posterCacheEnabled(config)) return;
-  var poster = document.createElement("img");
-  poster.id = "animated-bg-loading-frame";
-  poster.alt = "";
-  poster.style.visibility = "hidden";
-  var objectURL = null;
-  var job = { cancel: null };
-  var disposed = false;
-  var cleanup = function() {
-    disposed = true;
-    if (job.cancel) job.cancel();
-    poster.remove();
-    if (objectURL) URL.revokeObjectURL(objectURL);
-    objectURL = null;
-  };
-  Active_Poster_Cleanup = cleanup;
-  poster.addEventListener("load", function() {
-    if (!disposed && wanted()) {
-      poster.style.visibility = "visible";
-      saveStartupPoster(poster, url, config);
-    }
-  });
-  poster.addEventListener("error", cleanup);
-  wrap.appendChild(poster);
-  void loadingPosterFor(url, config, function() { return !disposed && wanted(); }, job).then(function(blob) {
-    if (!blob || disposed || !wanted()) return;
-    objectURL = URL.createObjectURL(blob);
-    poster.src = objectURL;
-  });
-}
-
-function releaseBackgroundMedia() {
-  Media_Generation++;
-  if (Active_Poster_Cleanup) Active_Poster_Cleanup();
-  Active_Poster_Cleanup = null;
-  if (Active_Frame !== null) cancelAnimationFrame(Active_Frame);
-  Active_Frame = null;
-  if (Active_Canvas) Active_Canvas.remove();
-  Active_Canvas = null;
-  if (Active_Media) {
-    var old = Active_Media;
-    Active_Media = null;
-    if (old.tagName === "VIDEO") {
-      old.pause();
-      old.removeAttribute("src");
-      old.load();
-    }
-    old.remove();
-  }
-  if (Active_Object_URL) URL.revokeObjectURL(Active_Object_URL);
-  Active_Object_URL = null;
-}
-
-async function setBackgroundMedia(wrap, url, config) {
-  releaseBackgroundMedia();
-  var generation = Media_Generation;
-  var isVideo = !!isVideoUrl(url);
-  var media = document.createElement(isVideo ? "video" : "img");
-  var surface = isVideo ? document.createElement("canvas") : media;
-  var context = isVideo ? surface.getContext("2d", { alpha: false }) : null;
-  var playing = false;
-  var lastFrameTime = -Infinity;
-  var lastMediaTime = -1;
-  var hasVideoFrame = false;
-  var firstFrameCaptured = false;
-  var captureFirstFrame = function() {
-    if (firstFrameCaptured || !active() || media.readyState < 2 ||
-        !media.videoWidth || !media.videoHeight) return;
-    firstFrameCaptured = true;
-    // Capture before playback: currentTime is still 0, so this is the true
-    // first frame of the URL that is about to be shown.
-    saveCanvasPoster(surface, url, config, media);
-  };
-  Active_Media = media;
-  if (isVideo) Active_Canvas = surface;
-  surface.style.visibility = "hidden";
-  surface.style.background = "#000";
-  var active = function() { return generation === Media_Generation && wrap.isConnected; };
-  // Buffering at the loop boundary must preserve the last decoded frame.
-  var holdFrame = function() {
-    playing = false;
-    if (active() && Active_Frame !== null) {
-      cancelAnimationFrame(Active_Frame);
-      Active_Frame = null;
-    }
-  };
-  var hide = function() {
-    holdFrame();
-    surface.style.visibility = "hidden";
-  };
-  // Never expose the <video>: Android's native overlay is not part of a canvas frame.
-  // Optional poster export is separate; cross-origin playback does not require it.
-  var drawFrame = function(now) {
-    if (!active()) return;
-    Active_Frame = null;
-    if (media.error || media.paused) {
-      hide();
-      return;
-    }
-    if (!playing || media.ended) {
-      if (media.loop) holdFrame();
-      else hide();
-      return;
-    }
-    if (!media.seeking && media.readyState >= 2 && media.videoWidth && media.videoHeight &&
-        now - lastFrameTime >= 1000 / 30 && media.currentTime !== lastMediaTime) {
-      try {
-        // Bound canvas work on tablets; preserve the source aspect ratio for object-fit.
-        var scale = Math.min(1, 1280 / Math.max(media.videoWidth, media.videoHeight));
-        var width = Math.max(1, Math.round(media.videoWidth * scale));
-        var height = Math.max(1, Math.round(media.videoHeight * scale));
-        if (surface.width !== width || surface.height !== height) {
-          surface.width = width;
-          surface.height = height;
-        }
-        context.drawImage(media, 0, 0, width, height);
-        // Only a successfully copied decoded frame may replace the black floor.
-        surface.style.visibility = "visible";
-        if (!hasVideoFrame) {
-          hasVideoFrame = true;
-          if (Active_Poster_Cleanup) Active_Poster_Cleanup();
-          Active_Poster_Cleanup = null;
-          // The exact first frame is captured from loadeddata. If that event
-          // was missed, keep no poster rather than save a later frame.
-        }
-        lastFrameTime = now;
-        lastMediaTime = media.currentTime;
+        current.renderer = mount(current.container, scene, hass);
       } catch (error) {
-        // A temporary decode gap must not hide a frame already on the canvas.
-        logDebug("Cannot draw video frame; retaining previous frame", error);
+        dispose();
+        throw error;
+      }
+    } else if (!media) {
+      current.renderer.update(hass);
+    }
+
+    // Ordinary hass updates must not postpone the next scheduled refresh.
+    const ms = media ? Number(config.refresh_interval) * 60000 : 0;
+    const delay = ms > 0 && ms <= 2147483647 ? ms : 0;
+    if (current.delay !== delay) {
+      clearTimeout(current.timer);
+      current.timer = undefined;
+      current.delay = delay;
+      if (delay) {
+        current.timer = setTimeout(() => {
+          if (current !== active) return;
+          dispose();
+          if (current.target.isConnected) reconcile(current.scene, current.target, current.hass);
+        }, delay);
       }
     }
-    Active_Frame = requestAnimationFrame(drawFrame);
+  }
+
+  return { reconcile, dispose };
+}
+
+return createSession;
+})();
+
+// store.mjs
+const createStore = (() => {
+const VIDEOS = 'animated-background-v1';
+const POSTERS = 'animated-background-posters-v1';
+const TIMESTAMP = 'X-Animated-Cached-At';
+const BACKOFF = 5 * 60_000;
+
+function cacheKey(url) {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  try {
+    const key = new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href);
+    if (!/^https?:$/.test(key.protocol) || key.username || key.password) return null;
+    key.hash = '';
+    return key.href;
+  } catch {
+    return null;
+  }
+}
+
+async function read(response, kind) {
+  if (response?.status !== 200 || response.headers.has('Content-Range')) return null;
+  const blob = await response.blob();
+  const binaryVideo = kind === 'video' && blob.type === 'application/octet-stream';
+  return blob.size && (binaryVideo || blob.type.startsWith(kind + '/')) ? blob : null;
+}
+
+async function save(cache, key, blob, limit) {
+  try {
+    const headers = { 'Content-Type': blob.type, [TIMESTAMP]: String(Date.now()) };
+    await cache.put(key, new Response(blob, { headers }));
+    const keys = await cache.keys();
+    // Cache.keys() is insertion ordered. Don't evict the entry just refreshed.
+    let excess = keys.length - limit;
+    for (const request of keys) {
+      if (excess <= 0) break;
+      if ((request.url ?? request) === key) continue;
+      await cache.delete(request);
+      excess--;
+    }
+  } catch {
+    // Storage is best effort; a quota error must not discard a playable blob.
+  }
+}
+
+function createStore() {
+  const pending = new Map();
+  const retryAt = new Map();
+
+  function refresh(cache, key, limit) {
+    if (pending.has(key)) return pending.get(key).promise;
+    const now = Date.now();
+    if (retryAt.get(key) > now) return null;
+    for (const [url, until] of retryAt) if (until <= now) retryAt.delete(url);
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => controller.abort(), 20_000);
+    const promise = Promise.resolve().then(async () => {
+      try {
+        const response = await fetch(key, { signal, cache: 'no-cache' });
+        const blob = await read(response, 'video');
+        if (!blob || signal.aborted) throw new Error('Invalid video');
+        await save(cache, key, blob, limit);
+        return blob;
+      } catch {
+        retryAt.set(key, Date.now() + BACKOFF);
+        return null;
+      } finally {
+        clearTimeout(timer);
+        pending.delete(key);
+      }
+    });
+    pending.set(key, { promise, controller });
+    return promise;
+  }
+
+  return function store(url, options = {}) {
+    const { enabled = true, refresh_hours, max_entries } = options ?? {};
+    const key = enabled && globalThis.isSecureContext && cacheKey(url);
+    const limit = Number.isInteger(max_entries) && max_entries > 0 ? max_entries : 32;
+    const hours = Number.isFinite(refresh_hours) && refresh_hours > 0 ? refresh_hours : 24;
+
+    async function open(name) {
+      if (!key) return null;
+      try {
+        return await globalThis.caches.open(name);
+      } catch {
+        return null;
+      }
+    }
+
+    async function lookup(name, kind) {
+      const cache = await open(name);
+      if (!cache) return null;
+      try {
+        const hit = await cache.match(key);
+        const blob = await read(hit, kind);
+        if (kind === 'image') return blob;
+        if (blob) {
+          const stamp = Number(hit.headers.get(TIMESTAMP));
+          const age = Date.now() - stamp;
+          if (!stamp || age < 0 || age >= hours * 3_600_000) void refresh(cache, key, limit);
+          return blob;
+        }
+      } catch {
+        // Treat unreadable entries as misses.
+      }
+      return kind === 'video' ? refresh(cache, key, limit) : null;
+    }
+
+    return {
+      video: () => lookup(VIDEOS, 'video'),
+      poster: () => lookup(POSTERS, 'image'),
+      async savePoster(blob) {
+        if (!blob?.size || !blob.type?.startsWith('image/')) return;
+        const cache = await open(POSTERS);
+        if (cache) await save(cache, key, blob, limit);
+      },
+      async invalidate() {
+        if (!key) return;
+        const active = pending.get(key);
+        if (active) {
+          active.controller.abort();
+          await active.promise;
+        }
+        retryAt.delete(key);
+        const cache = await open(VIDEOS);
+        try {
+          await cache?.delete(key);
+        } catch {
+          // Playback can still fall back to the original URL.
+        }
+      },
+    };
   };
-  var play = function() {
+}
+
+return createStore;
+})();
+
+// preview.mjs
+const createPreview = (() => {
+const maxData = 1_000_000;
+const maxTotal = 1_600_000;
+const maxSide = 1920;
+const jpeg = 'image/jpeg';
+const prefix = 'data:image/jpeg;base64,';
+
+function validEntry(entry) {
+  if (!entry || typeof entry.url !== 'string' || !entry.url || entry.quality !== 2 ||
+      ![entry.width, entry.height].every(n => Number.isInteger(n) && n > 0 && n <= maxSide)) return false;
+  const { data } = entry;
+  if (typeof data !== 'string' || data.length > maxData || !data.startsWith(prefix + '/9j/')) return false;
+  const encoded = data.slice(prefix.length);
+  return encoded.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded) &&
+    atob(encoded.slice(-8)).endsWith('\xff\xd9');
+}
+
+function readEntries(key, report) {
+  try {
+    const entries = JSON.parse(window.localStorage.getItem(key) || '[]');
+    return Array.isArray(entries) ? entries.filter(validEntry) : [];
+  } catch (error) {
+    report('Cannot read startup previews', error);
+    return [];
+  }
+}
+
+function remember(key, entry, report) {
+  const entries = [entry];
+  let total = entry.data.length;
+  for (const old of readEntries(key, report)) {
+    if (entries.length === 3) break;
+    if (entries.some(item => item.url === old.url) || total + old.data.length > maxTotal) continue;
+    entries.push(old);
+    total += old.data.length;
+  }
+  while (entries.length) {
     try {
-      var result = media.play();
-      if (result) {
-        result.catch(function(error) {
-          hide();
-          logDebug("Autoplay blocked; keeping black background", error);
-        });
-      }
+      window.localStorage.setItem(key, JSON.stringify(entries));
+      return;
     } catch (error) {
-      hide();
-      logDebug("Cannot start video; keeping black background", error);
-    }
-  };
-  if (isVideo) {
-    surface.id = "animated-bg-canvas";
-    media.id = "cinemagraph";
-    // Inline styles apply before insertion, even if HA recreates its shadow styles.
-    media.style.cssText = "position:absolute!important;left:0!important;top:0!important;" +
-      "width:1px!important;height:1px!important;visibility:hidden!important;" +
-      "opacity:0!important;pointer-events:none!important;";
-    media.autoplay = true;
-    media.loop = true;
-    media.muted = true;
-    media.defaultMuted = true;
-    media.controls = false;
-    media.playsInline = true;
-    media.preload = "auto";
-    media.setAttribute("muted", "");
-    media.setAttribute("playsinline", "");
-    media.setAttribute("webkit-playsinline", "");
-    media.setAttribute("disablepictureinpicture", "");
-    media.setAttribute("disableremoteplayback", "");
-    media.setAttribute("aria-hidden", "true");
-    media.tabIndex = -1;
-    media.addEventListener("loadeddata", captureFirstFrame);
-    media.addEventListener("playing", function() {
-      if (!active() || !context) return;
-      playing = true;
-      lastMediaTime = -1;
-      if (Active_Frame === null) Active_Frame = requestAnimationFrame(drawFrame);
-    });
-    ["pause", "emptied"].forEach(function(event) {
-      media.addEventListener(event, hide);
-    });
-    media.addEventListener("waiting", holdFrame);
-    media.addEventListener("ended", function() {
-      if (media.loop) holdFrame();
-      else hide();
-    });
-    media.addEventListener("error", function() {
-      hide();
-      if (active() && Active_Object_URL) {
-        URL.revokeObjectURL(Active_Object_URL);
-        Active_Object_URL = null;
-        media.src = url;
-        play();
-      }
-    });
-    showLoadingPoster(wrap, url, config, function() { return active() && !hasVideoFrame; });
-    wrap.appendChild(surface);
-  } else {
-    media.alt = "";
-    media.addEventListener("load", function() {
-      if (active()) surface.style.visibility = "visible";
-    });
-    media.addEventListener("error", hide);
-  }
-  wrap.appendChild(media);
-  if (isVideo && !context) {
-    logDebug("Canvas unavailable; keeping black background");
-    return;
-  }
-  var blob = isVideo ? await cachedVideo(url, config) : null;
-  // A different view may have been selected during the download.
-  if (!active()) return;
-  if (blob) Active_Object_URL = URL.createObjectURL(blob);
-  media.src = Active_Object_URL || url;
-  if (isVideo) play();
-}
-
-function isVideoUrl(url) {
-  if (typeof url !== "string" || !url) return false;
-  var path = url.split(/[?#]/, 1)[0];
-  var dot = path.lastIndexOf(".");
-  if (dot < 0) return false;
-  var extension = path.slice(dot + 1).toLowerCase();
-  return extension === "mp4" || extension === "webm";
-}
-
-// Remove the Lovelace theme background while a background is active.
-function clearThemeBackground(node, current_config) {
-  var nextBackground = (current_config && current_config.background) || "transparent";
-  if (node.style.background === nextBackground) return;
-  node.style.background = nextBackground;
-}
-
-// Restore the Lovelace theme background.
-function resetThemeBackground(node) {
-  node.style.background = null;
-}
-
-// Loop briefly over the view nodes: Home Assistant rebuilds them after a tab switch.
-function paintViewNodes(active) {
-  var view = BackgroundApp.view;
-  if (!view) return;
-  var config = resolveActiveConfig();
-  view.querySelectorAll("hui-view, hui-panel-view, hui-masonry-view, hui-sections-view").forEach(function(node) {
-    if (active && config) clearThemeBackground(node, config);
-    else resetThemeBackground(node);
-  });
-}
-
-function keepViewBackgrounds(active) {
-  paintViewNodes(active);
-  if (!BackgroundApp.backgroundTimer) {
-    BackgroundApp.backgroundTimer = setInterval(function() {
-      locateDashboard();
-      paintViewNodes(active && backgroundVisible());
-      BackgroundApp.viewReady = !!BackgroundApp.view;
-      BackgroundApp.backgroundTicks++;
-      if (BackgroundApp.backgroundTicks > 20) {
-        stopViewBackgroundLoop();
-        BackgroundApp.backgroundTicks = 0;
-      }
-      BackgroundApp.booted = true;
-    }, 100);
-  }
-}
-
-function stopViewBackgroundLoop() {
-  clearInterval(BackgroundApp.backgroundTimer);
-  BackgroundApp.backgroundTimer = null;
-}
-
-function updateDebugFlag() {
-  var config = BackgroundApp.rootConfig;
-  BackgroundApp.debug = !!(config && config.debug);
-  if (BackgroundApp.debug && config.display_user_agent === true) {
-    alert(navigator.userAgent);
-  }
-}
-
-function clearBackgroundDom(keepBlack) {
-  releaseBackgroundMedia();
-  destroyCieloElement();
-  Active_Renderer = null;
-  BackgroundApp.lastUrl = null;
-  BackgroundApp.lastState = null;
-  if (BackgroundApp.ui && BackgroundApp.ui.shadowRoot) {
-    Styled_Roots.add(BackgroundApp.ui.shadowRoot);
-  }
-  Styled_Roots.forEach(function(root) {
-    ["background-video", "cielo-background", "animated-bg-style", "animated-bg-panel-style"].forEach(function(id) {
-      var element = root.getElementById(id);
-      if (element) element.remove();
-    });
-  });
-  Styled_Roots.clear();
-  if (!keepBlack) setPageBlack(false);
-}
-
-// Locate the dashboard elements through Home Assistant's shadow DOM.
-function locateDashboard() {
-  BackgroundApp.rootConfig = null;
-  BackgroundApp.view = null;
-  BackgroundApp.lovelace = null;
-  BackgroundApp.ui = null;
-  BackgroundApp.panelHolder = null;
-
-  var host = document.querySelector("home-assistant");
-  var node = host && host.shadowRoot;
-  node = node && node.querySelector("home-assistant-main");
-  node = node && node.shadowRoot;
-  node = node && node.querySelector("app-drawer-layout partial-panel-resolver, ha-drawer partial-panel-resolver");
-  node = (node && node.shadowRoot) || node;
-  node = node && node.querySelector("ha-panel-lovelace");
-  BackgroundApp.host = host;
-  if (node) BackgroundApp.panelHolder = node.shadowRoot || null;
-  node = node && node.shadowRoot;
-  node = node && node.querySelector("hui-root");
-  BackgroundApp.ui = node || null;
-
-  if (node) {
-    BackgroundApp.lovelace = node.lovelace || null;
-    var lovelaceConfig = BackgroundApp.lovelace && BackgroundApp.lovelace.config;
-    BackgroundApp.rootConfig = lovelaceConfig ? lovelaceConfig.animated_background : null;
-    BackgroundApp.view = node.shadowRoot ? node.shadowRoot.getElementById("view") : null;
-  }
-}
-
-function onHassUpdate(value) {
-  var previous = BackgroundApp.hass;
-  if (previous && previous.panelUrl != value.panelUrl) {
-    restartPlugin();
-  }
-  BackgroundApp.hass = value;
-  var config = resolveActiveConfig();
-  if (BackgroundApp.booted) {
-    if (config && rendererMode(config) === "cielo") {
-      renderScene();
-    } else if (config && config.entity) {
-      if (Active_Renderer === "cielo") {
-        renderScene();
+      if (error.name !== 'QuotaExceededError' || entries.length === 1) {
+        report('Cannot store startup preview', error);
         return;
       }
-      var state = entityState(config.entity);
-      var entityData = value.states ? value.states[config.entity] : null;
-      var updated = entityData ? entityData.last_updated : null;
-      var stateChanged = BackgroundApp.lastState != state;
-      var forceRefresh = config.refresh_on_update && updated !== BackgroundApp.lastUpdated;
-      if (stateChanged || forceRefresh) {
-        if (forceRefresh && !stateChanged) {
-          BackgroundApp.lastState = null;
-          BackgroundApp.lastUrl = null;
+      entries.pop();
+    }
+  }
+}
+
+async function isJpeg(blob) {
+  if (blob?.type !== jpeg || blob.size < 5) return false;
+  const start = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
+  const end = new Uint8Array(await blob.slice(-2).arrayBuffer());
+  return start[0] === 255 && start[1] === 216 && start[2] === 255 && end[0] === 255 && end[1] === 217;
+}
+
+async function encode(canvas, quality) {
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, jpeg, quality));
+  if (!await isJpeg(blob)) throw new Error('Canvas did not produce a JPEG');
+  return blob;
+}
+
+function createPreview(container, scene, store, report = () => {}) {
+  if (scene.kind !== 'video' || scene.config?.video_cache?.enabled === false) {
+    return { capture() {}, reveal() {}, dispose() {} };
+  }
+  const { url } = scene;
+  const key = 'animated-background-startup-v1:' + window.location.pathname;
+  const hit = readEntries(key, report).find(entry => entry.url === url);
+  let visible = true;
+  let disposed = false;
+  let captured = false;
+  let objectUrl;
+  let previous;
+  let painted;
+
+  function show(src) {
+    const { style } = container;
+    previous = { backgroundImage: style.backgroundImage, backgroundSize: style.backgroundSize,
+      backgroundPosition: style.backgroundPosition, backgroundRepeat: style.backgroundRepeat };
+    style.backgroundImage = `url("${src}")`;
+    style.backgroundSize = 'cover';
+    style.backgroundPosition = 'center';
+    style.backgroundRepeat = 'no-repeat';
+    painted = style.backgroundImage;
+  }
+
+  async function restore() {
+    try {
+      const blob = await store.poster();
+      if (!visible || !blob) return;
+      if (!await isJpeg(blob) || !visible) return;
+      objectUrl = URL.createObjectURL(blob);
+      show(objectUrl);
+    } catch (error) {
+      if (visible) report('Cannot restore cached poster', error);
+    }
+  }
+
+  if (hit) show(hit.data);
+  else void restore();
+  try {
+    window.localStorage.setItem(key + ':selected', url);
+  } catch (error) {
+    report('Cannot store preview selection', error);
+  }
+
+  async function capture(video) {
+    if (disposed || captured || video.currentTime !== 0 || !video.videoWidth || !video.videoHeight) return;
+    captured = true;
+    try {
+      // Snapshot synchronously: playback can advance as soon as loadeddata returns.
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+      const width = canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      const height = canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+      let blob = await encode(canvas, 0.92);
+      if (disposed) return;
+      const fits = image => prefix.length + 4 * Math.ceil(image.size / 3) <= maxData;
+      if (!fits(blob)) blob = await encode(canvas, 0.86);
+      if (disposed) return;
+      if (fits(blob)) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (disposed) return;
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        remember(key, { url, data: prefix + btoa(binary), quality: 2, width, height }, report);
+      }
+      await store.savePoster(blob);
+    } catch (error) {
+      if (!disposed) report('Cannot capture or save video preview', error);
+    }
+  }
+
+  function reveal() {
+    visible = false;
+    if (previous && container.style.backgroundImage === painted) Object.assign(container.style, previous);
+    previous = null;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+
+  return { capture, reveal, dispose() { disposed = true; reveal(); } };
+}
+
+return createPreview;
+})();
+
+// playback.mjs
+const playMedia = (() => {
+const FRAME_INTERVAL = 1000 / 30;
+const MAX_EDGE = 1280;
+
+function surface(tag) {
+  const element = document.createElement(tag);
+  Object.assign(element.style, {
+    position: 'absolute', inset: '0', width: '100%', height: '100%',
+    objectFit: 'cover', pointerEvents: 'none', visibility: 'hidden',
+  });
+  return element;
+}
+
+function playMedia(container, scene, store, preview, report) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const image = scene.kind === 'image';
+  const output = surface(image ? 'img' : 'canvas');
+  const context = image ? null : output.getContext('2d');
+  let video = null;
+  let objectUrl = null;
+  let cancelFrame = null;
+  let lastDraw = -Infinity;
+  let drawFailed = false;
+  let captured = false;
+  let revealed = false;
+
+  function reveal() {
+    output.style.visibility = 'visible';
+    if (!revealed) {
+      revealed = true;
+      preview.reveal();
+    }
+  }
+
+  function hide() {
+    output.style.visibility = 'hidden';
+    cancelFrame?.();
+    cancelFrame = null;
+    lastDraw = -Infinity;
+  }
+
+  function releaseDecoder() {
+    hide();
+    const old = video;
+    video = null;
+    if (old) {
+      old.pause();
+      old.removeAttribute('src');
+      old.load();
+      old.remove();
+    }
+    if (objectUrl !== null) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+    }
+  }
+
+  function draw(decoder) {
+    const { videoWidth: width, videoHeight: height } = decoder;
+    if (decoder.readyState < 2 || !width || !height || decoder.seeking) return false;
+    // Size once: resizing would erase the last good frame before a draw can fail.
+    if (!revealed) {
+      const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
+      output.width = Math.max(1, Math.round(width * scale));
+      output.height = Math.max(1, Math.round(height * scale));
+    }
+    context.drawImage(decoder, 0, 0, output.width, output.height);
+    reveal();
+    return true;
+  }
+
+  function schedule(decoder) {
+    if (!context || cancelFrame || decoder !== video || signal.aborted) return;
+    const native = typeof decoder.requestVideoFrameCallback === 'function';
+    const cancel = () => {
+      if (native) decoder.cancelVideoFrameCallback(id);
+      else cancelAnimationFrame(id);
+    };
+    const tick = now => {
+      if (signal.aborted || decoder !== video || cancelFrame !== cancel) return;
+      cancelFrame = null;
+      if (decoder.paused) return hide();
+      if (now - lastDraw >= FRAME_INTERVAL - 0.001) {
+        try {
+          if (draw(decoder)) {
+            lastDraw = now;
+            drawFailed = false;
+          }
+        } catch (error) {
+          // A decoder may temporarily lack a drawable frame during a loop.
+          lastDraw = now;
+          if (!drawFailed) report('Video frame rendering failed', error);
+          drawFailed = true;
         }
-        stopViewBackgroundLoop();
-        renderScene();
+      }
+      schedule(decoder);
+    };
+    const id = native ? decoder.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+    cancelFrame = cancel;
+  }
+
+  function startDecoder() {
+    const decoder = document.createElement('video');
+    video = decoder;
+    decoder.muted = true;
+    decoder.playsInline = true;
+    decoder.loop = true;
+    decoder.preload = 'auto';
+    decoder.style.display = 'none';
+    const current = () => !signal.aborted && video === decoder;
+    const on = (name, handler, once = false) => {
+      decoder.addEventListener(name, () => { if (current()) handler(); }, { signal, once });
+    };
+
+    function rejected(error) {
+      if (!current()) return;
+      hide();
+      report('Video playback rejected', error);
+    }
+
+    // A data-saving browser may wait for play() before decoding any frames.
+    let requested = false;
+    function begin() {
+      if (requested || !current()) return;
+      requested = true;
+      try {
+        decoder.play()?.catch(rejected);
+      } catch (error) {
+        rejected(error);
       }
     }
+    const fallback = setTimeout(begin, 1200);
+    signal.addEventListener('abort', () => clearTimeout(fallback), { once: true });
+    on('loadeddata', () => {
+      clearTimeout(fallback);
+      if (!captured) {
+        captured = true;
+        try {
+          preview.capture(decoder);
+        } catch (error) {
+          report('Preview capture failed', error);
+        }
+      }
+      begin();
+    }, true);
+    on('playing', () => schedule(decoder));
+    on('pause', hide);
+    on('error', () => {
+      const cached = objectUrl !== null;
+      const error = decoder.error;
+      releaseDecoder();
+      report('Video loading failed', error);
+      if (cached && !signal.aborted) {
+        store.invalidate().catch(reason => {
+          if (!signal.aborted) report('Video cache invalidation failed', reason);
+        });
+        startDecoder();
+      }
+    }, true);
+    container.append(decoder);
+    decoder.src = objectUrl ?? scene.url;
+  }
+
+  async function loadVideo() {
+    try {
+      const blob = await store.video();
+      if (signal.aborted) return;
+      if (blob) objectUrl = URL.createObjectURL(blob);
+    } catch (error) {
+      if (!signal.aborted) report('Video cache unavailable', error);
+    }
+    if (!signal.aborted) startDecoder();
+  }
+
+  container.append(output);
+  if (image) {
+    output.alt = '';
+    output.addEventListener('load', reveal, { signal, once: true });
+    output.addEventListener('error', error => {
+      hide();
+      report('Image loading failed', error);
+    }, { signal });
+    output.src = scene.url;
   } else {
-    renderScene();
+    loadVideo();
   }
+
+  return {
+    update() {},
+    dispose() {
+      if (signal.aborted) return;
+      controller.abort();
+      releaseDecoder();
+      if (image) output.removeAttribute('src');
+      output.remove();
+      preview.dispose();
+    },
+  };
 }
 
-function observeRegions() {
-  var current = BackgroundApp.observer;
-  if (!current.view) {
-    current.view = new MutationObserver(function(mutations) {
-      mutations.forEach(function(mutation) {
-        if (!mutation.addedNodes.length) return;
-        if (!resolveActiveConfig() && BackgroundApp.viewReady) {
-          logDebug("No configuration found for this view");
-        }
-        BackgroundApp.viewReady = false;
-        stopViewBackgroundLoop();
-        clearRefreshTimer();
-        renderScene();
-      });
-    });
-  }
-  if (!current.hui) {
-    current.hui = new MutationObserver(function(mutations) {
-      mutations.forEach(function(mutation) {
-        if (!mutation.addedNodes.length) return;
-        logDebug("Dashboard re-rendered; refreshing background");
-        renderScene();
-      });
-    });
-  }
-  if (!current.panel) {
-    current.panel = new MutationObserver(function(mutations) {
-      mutations.forEach(function(mutation) {
-        if (!mutation.removedNodes.length) return;
-        var node = mutation.removedNodes[0];
-        if (node && node.nodeName && node.nodeName.toLowerCase() === "hui-editor") {
-          restartPlugin();
-        }
-      });
-    });
-  }
+return playMedia;
+})();
 
-  current.view.observe(BackgroundApp.view, {
-    characterData: true, childList: true, subtree: true, characterDataOldValue: true
-  });
-  current.hui.disconnect();
-  current.hui.observe(BackgroundApp.ui, {
-    characterData: true, childList: true, subtree: true, characterDataOldValue: true
-  });
-  current.panel.disconnect();
-  if (BackgroundApp.panelHolder) {
-    current.panel.observe(BackgroundApp.panelHolder, {
-      characterData: true, childList: true, subtree: true, characterDataOldValue: true
-    });
-  }
+// Entry point for the single-file Lovelace resource assembled by tools/build.mjs.
+const storageFor = createStore();
+let mediaDebug = false;
+function report(message, error) {
+  if (mediaDebug) console.debug('[animated-background]', message, error);
 }
 
-function bootPlugin() {
-  locateDashboard();
-  if (!BackgroundApp.ui || !BackgroundApp.view || !BackgroundApp.host ||
-      typeof BackgroundApp.host.provideHass !== "function") {
-    restartPlugin();
-    return;
-  }
-  updateDebugFlag();
-  logStatus("Starting");
-  logDebug("Starting, Debug mode enabled");
-  if (!BackgroundApp.booted && !resolveActiveConfig()) {
-    if (BackgroundApp.debug) logDebug("No configuration found");
-    else logStatus("No configuration found");
+function mountBackground(container, scene, hass) {
+  const { kind, url, config } = scene;
+  container.style.background = 'black';
+  if (kind !== 'cielo') {
+    const storage = storageFor(url, config.video_cache);
+    const preview = createPreview(container, scene, storage, report);
+    return playMedia(container, scene, storage, preview, report);
   }
 
-  if (!BackgroundApp.hass) {
-    BackgroundApp.host.provideHass({
-      set hass(value) {
-        onHassUpdate(value);
-      }
-    });
-  } else if (!BackgroundApp.booted) {
-    renderScene();
-  }
-
-  if (!BackgroundApp.view) {
-    restartPlugin();
-    return;
-  }
-  observeRegions();
+  const sky = document.createElement('cielo-sky-background');
+  const { entity, quality = 'auto', animations = true, scenery = 'mountains', parallax = true } = config;
+  sky.setConfig({ entity, quality, animations, scenery, parallax });
+  sky.hass = hass;
+  container.appendChild(sky);
+  return {
+    update(next) { sky.hass = next; },
+    dispose() { sky.destroy(); }
+  };
 }
 
-function restartPlugin() {
-  clearBackgroundDom(true);
-  clearRefreshTimer();
-  clearInterval(BackgroundApp.restartTimer);
-  BackgroundApp.restartTimer = setInterval(function() {
-    locateDashboard();
-    if (BackgroundApp.ui && BackgroundApp.view && BackgroundApp.host &&
-        typeof BackgroundApp.host.provideHass === "function") {
-      clearInterval(BackgroundApp.restartTimer);
-      BackgroundApp.restartTimer = null;
-      BackgroundApp.lastEntity = null;
-      BackgroundApp.lastState = null;
-      BackgroundApp.lastUpdated = null;
-      BackgroundApp.booted = false;
-      BackgroundApp.viewReady = false;
-      stopViewBackgroundLoop();
-      if (BackgroundApp.observer.view) BackgroundApp.observer.view.disconnect();
-      bootPlugin();
-    }
-  }, 200);
-}
+const session = createSession(mountBackground);
+let reportedDevice = false;
+watchDashboard(snapshot => {
+  const options = snapshot.lovelace?.config?.animated_background;
+  mediaDebug = Boolean(options?.debug);
+  const showDevice = mediaDebug && options.display_user_agent === true;
+  if (showDevice && !reportedDevice) console.debug('[animated-background:device]', snapshot.userAgent);
+  reportedDevice = showDevice;
+  const scene = snapshot.target && snapshot.hass ? resolveScene(snapshot) : null;
+  session.reconcile(scene, snapshot.target, snapshot.hass);
+});
 
-bootPlugin();
-
-console.info(
-  '%c ANIMATED-BACKGROUND %c v' + PLUGIN_VERSION + ' ',
-  'color: white; background: #3b5bdb; font-weight: 700;',
-  'color: white; background: #222; font-weight: 700;'
-);
+})();

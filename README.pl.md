@@ -1,6 +1,6 @@
 # Animowane tło Extended dla Home Assistant
 
-**Animated Background Extended dla Home Assistant**: samodzielny plugin do
+**Animated Background Extended dla Home Assistant**: wtyczka do
 dashboardów Lovelace z lokalnymi filmami, kadrami pierwszej klatki, rendererem
 canvas i opcjonalnym animowanym tłem pogodowym Cielo (bez plików wideo).
 Zachowuje znaną składnię konfiguracji `animated_background:`. Dwa szczegóły
@@ -21,15 +21,12 @@ Filmy leżą na hoście Home Assistant (`/config/www/animated-background`) i są
 serwowane z `/local/...`. Cotygodniowa automatyzacja odświeża je, więc
 przeglądarka nie pobiera ich ponownie z internetu.
 
-Od wersji 1.6.0 źródła pluginu to samodzielna implementacja bez kodu
-z nielicencjonowanych projektów, które ją zainspirowały. Zgodność ze znanymi
-kluczami konfiguracji jest celowa, a oryginalni autorzy są wymienieni
-w sekcji [Podziękowania i licencja](#podziękowania-i-licencja). Zobacz
-[Co dodaje ta implementacja](#co-dodaje-ta-implementacja).
+Ta gałąź zawiera niewydaną integrację z Lovelace. Informacje o pochodzeniu
+kodu i korektę opisu wersji 1.6.0 znajdziesz w [NOTICE.md](NOTICE.md).
 
 ## Co dodaje ta implementacja
 
-Plugin samodzielnie implementuje pełną powierzchnię konfiguracji
+Wtyczka obsługuje konfigurację
 `animated_background:`: wybór widoku dashboardu, mapowanie stanów, filtry
 użytkowników/urządzeń i odświeżanie. Zamiast ramki iframe z widocznym
 `<video>` (która rysuje na Androidzie duży znak PLAY) używa ukrytego
@@ -53,8 +50,7 @@ dekodera, renderera canvas oraz własnego potoku kadrów i filmów:
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
    `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
-7. **Wersja, która mówi, czym jest.** `1.6.0`; szczegóły w `CHANGELOG.md`.
-8. **Opcjonalne animowane niebo Cielo.** `renderer: cielo` rysuje pogodowe tło
+7. **Opcjonalne animowane niebo Cielo.** `renderer: cielo` rysuje pogodowe tło
    (deszcz, śnieg, chmury, słońce/księżyc, pora dnia) na podstawie encji
    `weather.*` zamiast odtwarzać wideo. Cielo Weather Card 0.1.4 (MIT) jest
    dołączone wyłącznie jako tło: bez UI karty pogody, bez panelu prognozy i bez
@@ -63,6 +59,15 @@ dekodera, renderera canvas oraz własnego potoku kadrów i filmów:
 Klucze konfiguracji, takie jak `entity`, `state_url`, filmy zależne od stanu,
 `video_cache` i `transparent_panel`, zachowują swoje pierwotne znaczenie dla
 zgodności.
+
+### Zachowanie integracji
+
+Kadr pojawia się po wybraniu tła, nie na ekranie startowym całej aplikacji.
+Przy włączonym debugowaniu opcja `display_user_agent` wypisuje identyfikator
+przeglądarki w konsoli. Filtr użytkowników w widoku lub grupie zastępuje obie
+listy użytkowników z dashboardu. Tak samo działa osobny filtr urządzeń.
+Oba warunki muszą być spełnione. W obrębie filtra wykluczenia mają pierwszeństwo,
+a pusta lista dozwolonych nie dopuszcza nikogo.
 
 ## Wymagania
 
@@ -207,8 +212,7 @@ animated_background:
 ```
 
 `entity` wybiera stan; `state_url` mapuje stany na pliki; `default_url` jest
-używany dla nieznanych stanów. `transparent_panel: true` robi karty
-przezroczyste, żeby wideo było widoczne. Blok obsługuje też klucze
+używany dla nieznanych stanów. `transparent_panel: true` ustawia przezroczyste tło nagłówka i paska narzędzi. Blok obsługuje też klucze
 `included_users`, `views` i `groups`; ich kształt YAML jest zgodny
 z oryginalnym formatem Animated Background.
 
@@ -348,7 +352,9 @@ install.sh                           jednolinijkowy downloader
 ## Rozwój
 
 ```bash
-node --test tests/animated-background.test.cjs
+node tools/build.mjs
+tools/sync-addon-assets.sh
+node --test tests/*.test.cjs
 python3 -m unittest discover -s haos/tests -v
 python3 -m unittest discover -s addon/tests -v
 tools/sync-addon-assets.sh --check
@@ -357,7 +363,7 @@ bash -n haos/install.sh install.sh addon/run.sh
 shellcheck haos/install.sh install.sh haos/update_videos.sh addon/run.sh
 ```
 
-Frontend jest budowany z `src/animated-background.js` oraz dołączonych modułów
+Frontend jest budowany z modułów w `src/` oraz dołączonych modułów
 Cielo z `vendor/cielo/` do `dist/animated-background.js` przez
 `tools/build.mjs`; przed commitem zmian w `src/` uruchom build. Dodatek kopiuje
 ten sam plik przez `tools/sync-addon-assets.sh`.
@@ -367,10 +373,7 @@ ten sam plik przez `tools/sync-addon-assets.sh`.
 - Zgodność konfiguracji i inspiracja:
   [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background)
   i [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background).
-  W wersji 1.6.0 i późniejszych nie ma kodu z tych repozytoriów.
-- Od wersji 1.6.0 plugin jest samodzielną implementacją na licencji MIT
-  z [`LICENSE`](LICENSE). Wcześniejsze wydania były forkiem i nie są objęte
-  nową licencją; szczegóły w [`NOTICE.md`](NOTICE.md).
+- Licencja MIT: [LICENSE](LICENSE). Informacje o starszych wersjach: [NOTICE.md](NOTICE.md).
 - Cielo Weather Card 0.1.4 (MIT) Fabia Scarparo jest dołączona w
   `vendor/cielo/`; licencja i notice znajdują się w `vendor/cielo/LICENSE`
   i `vendor/cielo/NOTICE.md`.

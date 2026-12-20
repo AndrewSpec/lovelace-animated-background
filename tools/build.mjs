@@ -9,11 +9,25 @@ const read = (...parts) => readFileSync(join(root, ...parts), "utf8");
 
 const pkg = JSON.parse(read("package.json"));
 const cielo = JSON.parse(read("vendor/cielo/upstream.json"));
-const plugin = read("src", "animated-background.js");
-const expectedVersion = `const PLUGIN_VERSION = "${pkg.version}";`;
-if (!plugin.includes(expectedVersion)) {
-  throw new Error(`src/animated-background.js must declare ${expectedVersion}`);
+// Each standalone module exposes a single factory or pure function. Keep its
+// private helpers isolated from the other modules and from the HA window.
+function moduleFactory(file, name) {
+  const source = read('src', file);
+  const declaration = `export function ${name}(`;
+  if (!source.includes(declaration)) throw new Error(`Missing ${name} in ${file}`);
+  return `// ${file}\nconst ${name} = (() => {\n${source.replace(declaration, `function ${name}(`)}\nreturn ${name};\n})();`;
 }
+const plugin = [
+  moduleFactory('scene.mjs', 'resolveScene'),
+  moduleFactory('dashboard.mjs', 'watchDashboard'),
+  moduleFactory('session.mjs', 'createSession'),
+  moduleFactory('store.mjs', 'createStore'),
+  moduleFactory('preview.mjs', 'createPreview'),
+  moduleFactory('playback.mjs', 'playMedia'),
+  read('src', 'animated-background.js')
+].join('\n\n');
+const notices = [read('LICENSE'), read('vendor/cielo/LICENSE'), read('vendor/cielo/NOTICE.md')]
+  .map(text => text.trim().replace(/[ \t]+$/gm, '').replaceAll('*/', '* /')).join('\n\n');
 
 const cieloDir = join(root, "vendor", "cielo", "src");
 const cieloFiles = readdirSync(cieloDir).filter((name) => name.endsWith(".js")).sort();
@@ -32,12 +46,18 @@ ${background}
 `;
 
 const out = `/*!
- * Animated Background ${pkg.version} - independent implementation for Home Assistant.
+ * Animated Background ${pkg.version} for Home Assistant.
  * Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
  * and the Cielo Weather Card ${cielo.version} animated sky (MIT, https://github.com/fabioscarparo/cielo-weather-card).
+
+${notices}
  */
 ${cradle}
-${plugin}`;
+(() => {
+'use strict';
+${plugin}
+})();
+`;
 
 const dist = join(root, "dist", "animated-background.js");
 const kb = (Buffer.byteLength(out) / 1024).toFixed(1);

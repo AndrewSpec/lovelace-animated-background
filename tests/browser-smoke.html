@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Animated Background – bundle smoke test</title>
+<pre id="result">Running</pre>
+<script type="module">
+const result = document.querySelector('#result');
+const check = (ok, message) => { if (!ok) throw Error(message); };
+const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+async function test() {
+  await import('../dist/animated-background.js');
+  await settle();
+  check(!document.documentElement.style.background, 'unexpected startup style');
+  let receiver, subscriptions = 0;
+  const host = document.createElement('home-assistant');
+  const hass = { states: { 'weather.home': {state: 'rainy', attributes:{temperature:10, temperature_unit:'°C'}} }, user: {name: 'Mary'} };
+  host.provideHass = sink => { receiver = sink; subscriptions++; sink.hass = hass; };
+  const shell = host.attachShadow({mode:'open'});
+  document.body.append(host);
+  const panel = document.createElement('hui-root');
+  const root = panel.attachShadow({mode:'open'});
+  root.innerHTML = '<div id="view" style="background: red">Dashboard</div>';
+  const config = {default_url: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='};
+  panel.lovelace = {config: {animated_background: config}};
+  shell.append(panel);
+  await settle();
+  const img = root.querySelector('img');
+  check(img, 'image not mounted');
+  await img.decode();
+  await settle();
+  check(getComputedStyle(img).visibility === 'visible', 'image hidden');
+  check(getComputedStyle(root.querySelector('#view')).backgroundColor === 'rgba(0, 0, 0, 0)', 'view not transparent');
+  receiver.hass = {...hass};
+  await settle();
+  check(root.querySelector('img') === img, 'unrelated updates remounted media');
+  Object.assign(config, {renderer:'cielo', entity:'weather.home', quality:'lite', animations:false});
+  window.dispatchEvent(new Event('location-changed'));
+  await settle();
+  const sky = root.querySelector('cielo-sky-background');
+  check(sky?.shadowRoot && !img.isConnected, 'Cielo switch failed');
+  delete hass.states['weather.home'];
+  receiver.hass = {...hass};
+  await settle();
+  check(!sky.isConnected && !root.querySelector('style'), 'missing weather entity did not restore theme');
+  Object.assign(config, {renderer:'video', default_url:'/clip.webm', video_cache:{enabled:true}});
+  receiver.hass = {...hass};
+  await settle();
+  const deadline = performance.now() + 7000;
+  while (!root.querySelector('video') && performance.now() < deadline) await settle();
+  const decoder = root.querySelector('video');
+  check(decoder && !decoder.getClientRects().length, 'decoder visible or missing');
+  const frame = () => [...root.querySelectorAll('canvas')].find(c => getComputedStyle(c).visibility === 'visible' && c.getContext('2d').getImageData(1,1,1,1).data[0] > 200);
+  while (!frame() && performance.now() < deadline) await settle();
+  check(frame(), `red frame missing (state ${decoder.readyState}, paused ${decoder.paused})`);
+  const saved = () => JSON.parse(localStorage.getItem('animated-background-startup-v1:/') || '[]');
+  while (!saved().length && performance.now() < deadline) await settle();
+  check(saved().some(p => p.url === '/clip.webm' && p.data.startsWith('data:image/jpeg;base64,')), 'no saved JPEG');
+  check(decoder.src.startsWith('blob:'), 'cache was bypassed');
+  config.enabled = false;
+  receiver.hass = {...hass};
+  await settle();
+  check(!decoder.isConnected, 'disabled session retained its decoder');
+  const network = window.fetch;
+  let requests = 0;
+  window.fetch = () => { requests++; return Promise.reject(Error('offline')); };
+  try {
+    config.enabled = true;
+    receiver.hass = {...hass};
+    const retryDeadline = performance.now() + 5000;
+    while (!frame() && performance.now() < retryDeadline) await settle();
+    check(frame() && requests === 0 && root.querySelector('video').src.startsWith('blob:'), 'offline replay failed');
+  } finally { window.fetch = network; }
+  panel.remove();
+  await settle();
+  check(!root.querySelector('style,video,canvas') && subscriptions === 1, 'session leak');
+}
+window.addEventListener('error', event => { result.textContent = 'FAIL: ' + event.message + '\n' + event.error?.stack; });
+try {
+  await test();
+  if (result.textContent === 'Running') result.textContent = 'PASS';
+} catch (error) { result.textContent += '\nFAIL: ' + error.message + '\n' + error.stack; }
+</script>

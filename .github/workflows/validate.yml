@@ -24,7 +24,7 @@ jobs:
         run: node --check dist/animated-background.js
 
       - name: Frontend tests
-        run: node --test tests/animated-background.test.cjs
+        run: node --test tests/*.test.cjs
 
       - uses: actions/setup-python@v5
         with:

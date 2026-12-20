@@ -1,0 +1,130 @@
+const { test, before } = require('node:test');
+const assert = require('node:assert/strict');
+
+let resolveScene;
+before(async () => { ({ resolveScene } = await import('../src/scene.mjs')); });
+
+const stamp = '2026-03-01T22:00:00Z';
+const hass = {
+  user: { name: 'Ada', id: '42' },
+  states: {
+    'weather.home': { state: 'cloudy', last_updated: stamp },
+    'sensor.home': { state: 'rainy' },
+  },
+};
+const source = { entity: 'weather.home', state_url: { cloudy: '/clouds.mp4' }, default_url: '/default.jpg' };
+const views = [{ path: 'home' }, { path: 'office' }, { animated_background: 'sleep' }, { animated_background: 'none' }];
+const dashboard = {
+  ...source, opacity: 0.6, transparent_panel: true, background: 'center', renderer: 'media',
+  video_cache: { enabled: true, max_entries: 32 },
+  views: [
+    { path: 'office', config: { default_url: '/desk.jpg', opacity: 0 } },
+    { path: '2', config: { default_url: '/wrong.jpg' } },
+  ],
+  groups: [{ name: 'sleep', config: { default_url: '/night.webm' } }],
+};
+
+function scene(root, pathname = '/dashboard/', overrides = {}) {
+  return resolveScene({
+    lovelace: { config: { animated_background: root, views } }, hass, pathname,
+    userAgent: 'Mozilla Tablet/1', now: new Date('2026-03-01T23:59:59Z'), ...overrides,
+  });
+}
+
+test('dashboard, named path, zero-based index, group precedence and none', () => {
+  for (const [path, url] of [
+    ['/dashboard', '/clouds.mp4'], ['/dashboard/home', '/clouds.mp4'],
+    ['/dashboard/office/', '/desk.jpg'], ['/dashboard/1', '/desk.jpg'],
+    ['/dashboard/2', '/night.webm'], ['/dashboard/3', undefined],
+  ]) assert.equal(scene(dashboard, path)?.url, url, path);
+  const lovelace = { config: { animated_background: dashboard, views }, current_view: 1 };
+  assert.equal(scene(dashboard, '/dashboard', { lovelace }).url, '/desk.jpg');
+  assert.equal(scene(dashboard, '/dashboard/2', { lovelace }).url, '/night.webm');
+  assert.equal(scene({ views: [{ path: 'home', config: { default_url: 'first.jpg' } }] }).url, 'first.jpg');
+});
+
+test('local sources do not inherit entity, state_url or default_url; presentation is inherited', () => {
+  assert.deepEqual(scene(dashboard, '/dashboard/office'), {
+    kind: 'image', url: '/desk.jpg', stamp: undefined,
+    config: { default_url: '/desk.jpg', opacity: 0, transparent_panel: true, background: 'center',
+      renderer: 'media', video_cache: dashboard.video_cache },
+  });
+  assert.equal(scene({ ...source, views: [{ path: 'home', config: { entity: 'sensor.home' } }] }), null);
+  assert.equal(scene(dashboard).stamp, stamp);
+});
+
+test('numeric override on named view merges nested cache settings without changing root', () => {
+  const config = { default_url: 'office.jpg', video_cache: { enabled: false, refresh_hours: 5 } };
+  const root = { ...dashboard, views: [{ path: 1, config }] };
+  for (const route of ['/dashboard/office', '/dashboard/1']) {
+    const result = scene(root, route);
+    assert.equal(result.url, 'office.jpg');
+    assert.deepEqual(result.config.video_cache, { enabled: false, max_entries: 32, refresh_hours: 5 });
+  }
+  assert.deepEqual(root.video_cache, { enabled: true, max_entries: 32 });
+});
+
+test('malformed lists and entries do not throw', () => {
+  const root = { ...source, groups: {}, views: false, included_users: 'Ada', excluded_devices: {} };
+  assert.equal(scene(root, '/dashboard/2').url, '/clouds.mp4');
+  const mixed = { ...root, groups: [null], views: [null, 2], included_devices: [null, {}, 'Tablet'] };
+  assert.equal(scene(mixed, '/dashboard/2').url, '/clouds.mp4');
+  const lovelace = { config: { animated_background: mixed, views: {} } };
+  assert.equal(scene(mixed, '/dashboard', { lovelace }).url, '/clouds.mp4');
+  assert.equal(scene({ ...source, views: [{ path: 'home', config: [] }] }), null);
+});
+
+test('disabled, absent and empty sources', () => {
+  assert.equal(resolveScene({}), null);
+  for (const root of [undefined, {}, { default_url: [] }, { default_url: 'none' },
+    { ...dashboard, enabled: false }, { ...source, state_url: { cloudy: 'none' } },
+    { ...source, views: [{ path: 'home', config: { ...source, enabled: false } }] },
+  ]) assert.equal(scene(root), null);
+});
+
+test('fallback and media classification preserve the complete URL', () => {
+  for (const [url, kind] of [['a.MP4?token=abc#t=1', 'video'], ['b.WeBm#t=1', 'video'],
+    ['a.png?ref=.mp4', 'image'], ['a.mp4.png', 'image']]) {
+    const result = scene({ ...source, entity: 'sensor.home', default_url: url });
+    assert.equal(result.kind, kind);
+    assert.equal(result.url, url);
+  }
+  assert.equal(scene(source, '/', { hass: {} }).url, '/default.jpg');
+  assert.equal(scene({ ...source, state_url: { cloudy: [] } }).url, '/default.jpg');
+});
+
+test('name and case-insensitive device substring filters, including local replacement', () => {
+  for (const [filters, visible] of [
+    [{ included_users: [], excluded_users: [] }, false], [{ included_devices: [] }, false],
+    [{ included_users: ['aDA'], included_devices: ['tAbLe'] }, true],
+    [{ excluded_users: ['ADA'] }, false], [{ included_users: ['ad'] }, false],
+    [{ included_users: ['42'] }, false], [{ excluded_users: ['Ada'] }, false],
+    [{ excluded_devices: ['TABLET'] }, false], [{ included_devices: ['Phone'] }, false],
+  ]) assert.equal(Boolean(scene({ ...source, ...filters })), visible);
+  const root = { ...source, excluded_users: ['Ada'], included_devices: ['TV'], views: [
+    { path: 'home', config: { ...source, included_users: ['Ada'], excluded_devices: ['Phone'] } },
+    { path: 'office', config: { ...source, included_users: ['Ada'] } },
+  ] };
+  assert.equal(scene(root).url, '/clouds.mp4');
+  assert.equal(scene(root, '/dashboard/office'), null);
+});
+
+test('daily selection uses unsigned rolling hash and UTC date, not browser midnight', () => {
+  const urls = Array.from({ length: 7 }, (_, i) => `${i}.jpg`);
+  const root = { ...source, state_url: { cloudy: urls } };
+  assert.equal(scene(root).url, '3.jpg');
+  assert.equal(scene(root, '/', { now: new Date('2026-03-02T00:01:00+01:00') }).url, '3.jpg');
+  assert.equal(scene(root, '/', { now: new Date('2026-03-02T00:00:00Z') }).url, '4.jpg');
+  assert.equal(scene({ default_url: urls }).url, '6.jpg');
+  assert.equal(scene({ entity: 'weather.home', default_url: urls }).url, '6.jpg');
+  assert.equal(scene({ ...root, state_url: { cloudy: [] }, default_url: urls }).url, '6.jpg');
+});
+
+test('Cielo requires an existing weather entity and passes renderer options and stamp', () => {
+  const config = { renderer: 'cielo', entity: 'weather.home', scenery: 'mountains' };
+  assert.deepEqual(scene(config), { kind: 'cielo', url: null, stamp, config });
+  assert.deepEqual(scene({ ...config, renderer: 'CiELO' }), scene(config));
+  for (const entity of ['sensor.home', 'weather.missing', undefined]) {
+    assert.equal(scene({ ...config, entity }), null);
+  }
+});

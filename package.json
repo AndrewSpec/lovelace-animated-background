@@ -1,6 +1,6 @@
 {
   "name": "animated-background-extended",
-  "version": "1.6.0",
+  "version": "2.0.0-beta.1",
   "private": true,
   "description": "Animated Background Extended for Home Assistant: local videos or a Cielo animated weather sky.",
   "scripts": {

@@ -4,17 +4,21 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project uses its
 own `1.x` versions and does not renumber the original date-tagged releases.
 
+## [2.0.0-beta.1] - 2026-12-20
+
+- Replace the dashboard integration with event-driven discovery, a pure scene
+  resolver and a scoped rendering session. Keep the existing media caches.
+- Give each video session its own decoder and frame callbacks. Use that same
+  decoder for the first-frame poster, including when opening an older cached
+  video without a preview. Share in-flight downloads between sessions.
+- Show a matching poster only after dashboard selection, without styling the
+  entire document. With debug enabled, display_user_agent logs to the console.
+- Document the two local Cielo lite changes and bundle both MIT notices.
+
 ## [1.6.0] - 2026-12-18
 
-### Changed
-
-- Rewrote the plugin source as an independent implementation of the
-  `animated_background:` configuration surface, removing all code derived from
-  the unlicensed Villhellm and rbogdanov projects. Existing behaviour and
-  configuration keys are preserved.
-- Updated `NOTICE.md` accordingly: from this release the plugin is covered by
-  the repository's MIT licence, with the Cielo Weather Card credited under its
-  own MIT licence.
+- Reorganized the plugin's integration code. Correction: this did not remove
+  the inherited scaffolding as originally claimed. See NOTICE.md.
 
 ## [1.5.1] - 2026-12-16
 

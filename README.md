@@ -1,6 +1,6 @@
 # Animated Background Extended for Home Assistant
 
-**Animated Background Extended for Home Assistant**: a clean-room Lovelace
+**Animated Background Extended for Home Assistant**: a Lovelace
 plugin with local videos, first-frame posters, a canvas renderer and an optional
 animated Cielo weather sky (no video files needed). It keeps the familiar
 `animated_background:` configuration syntax. Two video-renderer details matter
@@ -21,18 +21,12 @@ Videos live on the Home Assistant host (`/config/www/animated-background`) and
 are served from `/local/...`. A weekly automation refreshes them, so the browser
 does not have to download them from the internet again.
 
-From version 1.6.0 the plugin source is an independent implementation with no
-code from the unlicensed projects that inspired it. Compatibility with the
-familiar configuration keys is intentional, and the original authors are
-credited in [Credits and licence](#credits-and-licence). See
-[What this implementation adds](#what-this-implementation-adds) below.
-
----
+This branch contains an unreleased Lovelace integration. See [NOTICE.md](NOTICE.md)
+for project history and the correction concerning v1.6.0.
 
 ## What this implementation adds
 
-The plugin implements the complete `animated_background:` configuration
-surface itself: dashboard view resolution, state mapping, user/device filters
+The plugin uses `animated_background:` for dashboard view resolution, state mapping, user/device filters
 and refresh handling. Instead of an iframe with a visible `<video>` (which draws
 the large PLAY overlay on Android WebView), it uses a hidden decoder, a canvas
 renderer and its own poster and video pipeline:
@@ -54,8 +48,7 @@ renderer and its own poster and video pipeline:
 6. **Cache management is local.** CacheStorage entries are pruned to
    `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
    cannot grow forever.
-7. **A version that says what it is.** `1.6.0`; see `CHANGELOG.md`.
-8. **Optional Cielo animated sky.** Set `renderer: cielo` to draw a live
+7. **Optional Cielo animated sky.** Set `renderer: cielo` to draw a live
    weather sky (rain, snow, clouds, sun/moon, time of day) from a Home Assistant
    `weather.*` entity instead of playing video. Cielo Weather Card 0.1.4 (MIT)
    is bundled background-only: no weather card UI, no forecast deck, no extra
@@ -65,6 +58,14 @@ Configuration keys such as `entity`, `state_url`, views, groups, user/device
 filters, `refresh_interval`, `refresh_on_update`, `opacity`,
 `transparent_panel` and `video_cache` keep their original meaning for
 compatibility.
+
+### Integration behavior
+
+The poster appears once the dashboard selects a video, not on the global HA
+startup screen. In debug mode, display_user_agent prints to the browser console.
+A view or group that sets a user filter replaces both dashboard user lists.
+Device filters work the same way, independently. Both checks must pass. Within
+one policy, exclusions win and an empty inclusion list allows nobody.
 
 ## Requirements
 
@@ -214,8 +215,7 @@ animated_background:
 ```
 
 `entity` selects a state; `state_url` maps states to files; `default_url` is
-used for unknown states. `transparent_panel: true` makes the dashboard cards
-transparent so the video is visible. The block also supports the
+used for unknown states. `transparent_panel: true` makes the header and toolbar transparent. The block also supports the
 `included_users`, `views` and `groups` keys; their YAML shape follows the
 original Animated Background format.
 
@@ -362,7 +362,9 @@ install.sh                           one-line downloader
 ## Development
 
 ```bash
-node --test tests/animated-background.test.cjs
+node tools/build.mjs
+tools/sync-addon-assets.sh
+node --test tests/*.test.cjs
 python3 -m unittest discover -s haos/tests -v
 python3 -m unittest discover -s addon/tests -v
 tools/sync-addon-assets.sh --check
@@ -371,7 +373,7 @@ bash -n haos/install.sh install.sh addon/run.sh
 shellcheck haos/install.sh install.sh haos/update_videos.sh addon/run.sh
 ```
 
-The frontend is built from `src/animated-background.js` and the vendored Cielo
+The frontend is built from the modules in `src/` and the vendored Cielo
 modules in `vendor/cielo/` into `dist/animated-background.js` by
 `tools/build.mjs`; run the build before committing changes to `src/`. The
 add-on copies the same file with `tools/sync-addon-assets.sh`.
@@ -381,10 +383,7 @@ add-on copies the same file with `tools/sync-addon-assets.sh`.
 - Configuration compatibility and inspiration:
   [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background)
   and [rbogdanov/lovelace-animated-background](https://github.com/rbogdanov/lovelace-animated-background).
-  No code from those repositories is included in version 1.6.0 and later.
-- From 1.6.0 the plugin is an independent implementation, released under the
-  MIT licence in [`LICENSE`](LICENSE). Earlier releases were forks and are not
-  relicensed; see [`NOTICE.md`](NOTICE.md).
+- MIT: [LICENSE](LICENSE). For historical releases see [NOTICE.md](NOTICE.md).
 - Cielo Weather Card 0.1.4 (MIT) by Fabio Scarparo is vendored in
   `vendor/cielo/`; see `vendor/cielo/LICENSE` and `vendor/cielo/NOTICE.md`.
 - The example videos are hosted on the flixel CDN and are not
