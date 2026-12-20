@@ -21,8 +21,31 @@ Videos live on the Home Assistant host (`/config/www/animated-background`) and
 are served from `/local/...`. A weekly automation refreshes them, so the browser
 does not have to download them from the internet again.
 
-This branch contains an unreleased Lovelace integration. See [NOTICE.md](NOTICE.md)
-for project history and the correction concerning v1.6.0.
+This branch contains the **2.0.0-beta.1** Lovelace integration. See
+[CHANGELOG.md](CHANGELOG.md) for changes and [NOTICE.md](NOTICE.md) for project
+history and the correction concerning v1.6.0.
+
+## What's new in 2.0
+
+Version **2.0.0-beta.1** is a rewrite of the Lovelace integration that keeps the
+existing `animated_background:` configuration and media caches:
+
+- Dashboard discovery, view/group/user/device rules and scene selection are
+  event-driven and pure; the renderer no longer styles the entire document to
+  show a poster.
+- Each video session owns its decoder and frame callbacks. The same decoder
+  captures the first-frame poster, including for older cached videos that had
+  no preview.
+- In-flight downloads are shared between sessions, and a matching poster is
+  applied only after the dashboard has selected a scene.
+- `display_user_agent` logs the browser identifier to the console when debug
+  logging is enabled.
+- Cielo remains the optional animated sky (`renderer: cielo`). On touch tablets,
+  `auto` starts at `lite` and the watchdog can still fall back to a still
+  frame. Both local `lite` changes and the bundled MIT notices are documented.
+- Existing video, cache and view/group filter configuration continues to work.
+  This is a beta: verify your dashboards after upgrading, before a stable
+  release.
 
 ## What this implementation adds
 
@@ -259,6 +282,18 @@ Cielo Weather Card is vendored under `vendor/cielo/` (MIT); see
 card. The legacy video configuration above keeps working unchanged, and
 switching back is just removing `renderer: cielo` and restoring the video
 keys. A ready-made example is in [`haos/lovelace-cielo.yaml`](haos/lovelace-cielo.yaml).
+
+### Cielo in action
+
+Recorded on a real Home Assistant instance from a hidden test dashboard, with
+personal sidebar items hidden. The weather state and clock were set for the
+demo; the cards are ordinary Lovelace cards.
+
+| Partly cloudy · day · mountains | Clear night · hills |
+| --- | --- |
+| ![Cielo partly cloudy day over mountains](docs/images/cielo-day.gif) | ![Cielo clear night over hills](docs/images/cielo-night.gif) |
+| Pouring rain · mountains | Snow · hills |
+| ![Cielo pouring rain over mountains](docs/images/cielo-rain.gif) | ![Cielo snow over hills](docs/images/cielo-snow.gif) |
 
 ## How the local videos work
 

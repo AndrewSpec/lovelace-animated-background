@@ -14,15 +14,38 @@ renderera wideo są najważniejsze na tabletach:
 
 ![Animowane tło wideo za dashboardem Home Assistant](docs/images/dashboard-preview.png)
 
-*Scena podglądowa wyrenderowana przez renderer canvas, z lokalnym klipem Flixel
-i makietą encji; to nie jest zrzut produkcyjnej instalacji.*
+*Zrzut z prawdziwej instancji Home Assistant z ukrytego dashboardu testowego;
+ukryto osobiste elementy paska bocznego i imiona. Klip to lokalne wideo Flixel.*
 
 Filmy leżą na hoście Home Assistant (`/config/www/animated-background`) i są
 serwowane z `/local/...`. Cotygodniowa automatyzacja odświeża je, więc
 przeglądarka nie pobiera ich ponownie z internetu.
 
-Ta gałąź zawiera niewydaną integrację z Lovelace. Informacje o pochodzeniu
-kodu i korektę opisu wersji 1.6.0 znajdziesz w [NOTICE.md](NOTICE.md).
+Ta gałąź zawiera wydanie **2.0.0-beta.1** integracji Lovelace. Zmiany opisuje
+[CHANGELOG.md](CHANGELOG.md), a historię projektu i korektę opisu wersji 1.6.0
+znajdziesz w [NOTICE.md](NOTICE.md).
+
+## Co nowego w 2.0
+
+Wersja **2.0.0-beta.1** to przepisana integracja Lovelace, która zachowuje
+dotychczasową konfigurację `animated_background:` i cache mediów:
+
+- Wykrywanie dashboardu, reguły widoków/grup/użytkowników/urządzeń i wybór sceny
+  są sterowane zdarzeniami i czyste; renderer nie stylizuje już całego
+  dokumentu, aby pokazać kadr.
+- Każda sesja wideo ma własny dekoder i callbacki klatek. Ten sam dekoder tworzy
+  kadr pierwszej klatki, także dla starszych filmów w cache, które nie miały
+  podglądu.
+- Trwające pobierania są współdzielone między sesjami, a pasujący kadr jest
+  pokazywany dopiero po wybraniu sceny przez dashboard.
+- `display_user_agent` wypisuje identyfikator przeglądarki w konsoli, gdy
+  debugowanie jest włączone.
+- Cielo nadal jest opcjonalnym animowanym niebem (`renderer: cielo`). W trybie
+  `auto` tablety dotykowe zaczynają od `lite`, a watchdog może zejść do
+  nieruchomej klatki. Udokumentowano obie lokalne zmiany `lite` i dołączone
+  licencje MIT.
+- Dotychczasowa konfiguracja wideo, cache i filtry widoków/grup działają dalej.
+  To beta: przed stabilnym wydaniem sprawdź dashboardy po aktualizacji.
 
 ## Co dodaje ta implementacja
 
@@ -257,6 +280,18 @@ Cielo Weather Card jest dołączone w `vendor/cielo/` (MIT); szczegóły w
 konfiguracja wideo działa bez zmian, a powrót to usunięcie `renderer: cielo`
 i przywrócenie kluczy wideo. Gotowy przykład jest w
 [`haos/lovelace-cielo.yaml`](haos/lovelace-cielo.yaml).
+
+### Cielo w akcji
+
+Nagrane na prawdziwej instancji Home Assistant z ukrytego dashboardu testowego,
+z ukrytymi osobistymi elementami paska bocznego. Stan pogody i zegar były
+ustawione na potrzeby demonstracji; karty to zwykłe karty Lovelace.
+
+| Częściowe zachmurzenie · dzień · góry | Bezchmurna noc · wzgórza |
+| --- | --- |
+| ![Cielo: częściowe zachmurzenie w dzień nad górami](docs/images/cielo-day.gif) | ![Cielo: bezchmurna noc nad wzgórzami](docs/images/cielo-night.gif) |
+| Ulewny deszcz · góry | Śnieg · wzgórza |
+| ![Cielo: ulewny deszcz nad górami](docs/images/cielo-rain.gif) | ![Cielo: śnieg nad wzgórzami](docs/images/cielo-snow.gif) |
 
 ## Jak działają lokalne filmy
 
