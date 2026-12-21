@@ -3238,6 +3238,8 @@ const PRECIP_LEVELS = {
 };
 const PRECIP_EFFECTS = ["rain", "snow", "hail"];
 const PRECIP_DEFAULT_LAYERS = { rain: 3, snow: 3, hail: 2 };
+const PERF_WARMUP_MS = 12000;
+const PERF_RETRY_MS = 20000;
 
 // Shared LRU pool of cards currently holding a live WebGL context. Keeps total active
 // contexts safely below mobile browser limits (8 on Chrome Android, 16 on desktop).
@@ -3309,6 +3311,7 @@ class CieloWeatherCard extends HTMLElement {
     this._view = { w: 0, h: 0, hfov: 2, hMin: -0.4, hMax: 0.7, front: -0.1 };
     this._ground = 52;
     this._perf = { ema: 0, slowFor: 0 };
+    this._runFor = 0;
     this._onVisibility = () => this._startLoop();
     this._tick = this._tick.bind(this);
   }
@@ -3516,8 +3519,7 @@ class CieloWeatherCard extends HTMLElement {
     this._els.metrics.hidden = !c.show_metrics;
     this._els.hourly.hidden = !c.show_hourly;
     this._els.daily.hidden = !c.show_daily;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    this._still = c.animations === false || reduce || this._perfStill === true;
+    this._still = this._motionStill() || this._perfStill === true;
     if (this._renderer && this._qualityName() === "cinema" && !this._renderer.gl2 && !this._renderer.software) {
       // Canvas elements cannot switch from WebGL 1 to WebGL 2 in place; replace the canvas to upgrade.
       this._releaseRenderer();
@@ -4455,12 +4457,32 @@ class CieloWeatherCard extends HTMLElement {
     const memory = navigator.deviceMemory || 8;
     this._autoQuality = cores <= 4 || memory <= 2 ? "low" : "medium";
   }
-  _goStill() {
+  _motionStill() {
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    return this._config?.animations === false || !!mq?.matches;
+  }
+  _goStill(recover = false) {
     this._perfStill = true;
     this._still = true;
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = 0;
+    clearTimeout(this._perfRetryTimer);
+    this._perfRetryTimer = null;
+    if (recover) {
+      this._perfRetryTimer = setTimeout(() => {
+        this._perfRetryTimer = null;
+        this._recoverPerf();
+      }, PERF_RETRY_MS);
+    }
     this._requestStill();
+  }
+  _recoverPerf() {
+    this._perfStill = false;
+    this._perf = { ema: 0, slowFor: 0 };
+    this._runFor = 0;
+    this._still = this._motionStill();
+    this._requestStill();
+    this._startLoop();
   }
   _qualityName() {
     const q = this._config?.quality;
@@ -4686,6 +4708,7 @@ class CieloWeatherCard extends HTMLElement {
   _startLoop() {
     if (this._raf || !this._shouldRun()) return;
     this._lastTs = 0;
+    this._runFor = 0;
     this._raf = requestAnimationFrame(this._tick);
   }
 
@@ -4707,6 +4730,8 @@ class CieloWeatherCard extends HTMLElement {
   _watchPerf(elapsed, minDt) {
     const cinema = this._renderer.quality === "cinema";
     if (this._config.quality && this._config.quality !== "auto" && !cinema) return;
+    this._runFor = (this._runFor || 0) + elapsed;
+    if (this._runFor < PERF_WARMUP_MS) return;
     const p = this._perf;
     p.ema = p.ema ? p.ema * 0.92 + elapsed * 0.08 : elapsed;
     if (p.ema > minDt * 1.7 && elapsed < 500) p.slowFor += elapsed;
@@ -4722,7 +4747,7 @@ class CieloWeatherCard extends HTMLElement {
       }
       const next = { high: "medium", medium: "low", low: "lite" }[this._qualityName()];
       if (!next) {
-        this._goStill();
+        this._goStill(true);
         return;
       }
       this._autoQuality = next;
@@ -4923,6 +4948,8 @@ class CieloSkyBackground extends CieloWeatherCard {
     this.remove();
     this._detach();
     clearTimeout(this._disposeTimer);
+    clearTimeout(this._perfRetryTimer);
+    this._perfRetryTimer = null;
     this._releaseRenderer();
   }
 }
