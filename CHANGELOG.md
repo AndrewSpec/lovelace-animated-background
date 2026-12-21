@@ -5,6 +5,17 @@ All notable changes to this project. The format follows
 own `1.x` versions and does not renumber the original date-tagged releases.
 
 ## [Unreleased]
+### Added
+- Reproducible Cielo parameter gallery (`docs/images/cielo/`) covering all
+  scenery values, atmospheric effects, rain/snow/hail intensity levels and the
+  quality tiers, with the recording tool `tools/capture-cielo-gifs.mjs`.
+- Dedicated differences guide (`docs/DIFFERENCES.md` and `.pl.md`) and a
+  reorganized README that leads with the add-on configuration workflow instead
+  of manual dashboard YAML.
+### Fixed
+- Meteors now render in the Cielo sky. The shader declared `uMeteor` while
+  the renderer uploaded `uMeteors`, so the uniform was always zero.
+
 ## [2.0.0-beta.2] - 2026-12-21
 Frontend release; the companion add-on is 1.8.0.
 ### Added

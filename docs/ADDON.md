@@ -16,6 +16,8 @@ differences:
   `/homeassistant`; the installer writes there, while the `shell_command` in
   `configuration.yaml` keeps the Home Assistant path `/config`.
 
+## Dashboard settings
+
 The panel also contains **Dashboard settings**. It reads and writes the
 top-level `animated_background` block of a Lovelace dashboard through the Home
 Assistant WebSocket API, reusing the Supervisor token on the server side.

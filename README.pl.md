@@ -1,5 +1,11 @@
 # Animowane tło Extended dla Home Assistant
 
+> **Dlaczego Extended?** Dołączony **dodatek-instalator** przygotowuje pliki i
+> edytuje blok `animated_background:` w **Dashboard settings** — bez ręcznego
+> YAML dla dashboardów w trybie storage. Dodaje profile urządzeń, bezpieczne
+> wideo na Androidzie i opcjonalne niebo Cielo.
+> [Pełne porównanie](docs/DIFFERENCES.pl.md).
+
 **Animated Background Extended dla Home Assistant**: wtyczka do
 dashboardów Lovelace z lokalnymi filmami, kadrami pierwszej klatki, rendererem
 canvas i opcjonalnym animowanym tłem pogodowym Cielo (bez plików wideo).
@@ -25,72 +31,50 @@ Ta gałąź zawiera wydanie **2.0.0-beta.2** integracji Lovelace. Zmiany opisuje
 [CHANGELOG.md](CHANGELOG.md), a historię projektu i korektę opisu wersji 1.6.0
 znajdziesz w [NOTICE.md](NOTICE.md).
 
-## Co nowego w 2.0
+## Czym różni się od oryginału
 
-Wersja **2.0.0-beta.2** to przepisana integracja Lovelace, która zachowuje
-dotychczasową konfigurację `animated_background:` i cache mediów:
+To wydanie **Extended** wtyczki Animated Background. Zachowuje klucz
+`animated_background:`, ale potok wideo na tabletach, instalator i sposób
+konfiguracji są przebudowane:
 
-- Wykrywanie dashboardu, reguły widoków/grup/użytkowników/urządzeń i wybór sceny
-  są sterowane zdarzeniami i czyste; renderer nie stylizuje już całego
-  dokumentu, aby pokazać kadr.
-- Każda sesja wideo ma własny dekoder i callbacki klatek. Ten sam dekoder tworzy
-  kadr pierwszej klatki, także dla starszych filmów w cache, które nie miały
-  podglądu.
-- Trwające pobierania są współdzielone między sesjami, a pasujący kadr jest
-  pokazywany dopiero po wybraniu sceny przez dashboard.
-- `display_user_agent` wypisuje identyfikator przeglądarki w konsoli, gdy
-  debugowanie jest włączone.
-- Cielo nadal jest opcjonalnym animowanym niebem (`renderer: cielo`). W trybie
-  `auto` tablety dotykowe zaczynają od `lite`, a watchdog może zejść do
-  nieruchomej klatki. Udokumentowano obie lokalne zmiany `lite` i dołączone
-  licencje MIT.
-- Dotychczasowa konfiguracja wideo, cache i filtry widoków/grup działają dalej.
-  To beta: przed stabilnym wydaniem sprawdź dashboardy po aktualizacji.
+- **Instalacja i konfiguracja z dodatku.** Dodatek-instalator przygotowuje pliki
+  pomocnicze, cotygodniowe odświeżanie filmów i przykładowe filmy bez terminala
+  i bez wklejania tokena. Jego **Dashboard settings** edytuje blok
+  `animated_background:` bezpośrednio w dashboardach w trybie storage — bez
+  ręcznego YAML. Przed zapisem robi kopię, zachowuje nieznane klucze i zgłasza
+  konflikt. YAML nadal działa dla dashboardów w trybie YAML i wersjonowania.
+- **Animowane niebo Cielo.** `renderer: cielo` rysuje tło na podstawie encji
+  `weather.*`: stan pogody, słońce/księżyc, czas, deszcz, śnieg, chmury i
+  opcjonalne efekty atmosferyczne. Nie potrzebuje plików wideo i nie wystawia UI
+  karty pogody.
+- **Profile urządzeń.** Tablet, telefon albo przeglądarka może mieć własny
+  renderer, jakość Cielo i efekty — dopasowane po encji Browser Mod, grupie
+  Home Assistant lub fragmencie User-Agent.
+- **Brak wielkiego PLAY na Androidzie.** Wideo tła to ukryty dekoder 1x1 i
+  canvas, a nie widoczny element `<video>`.
+- **Pewna pierwsza klatka i ograniczony cache.** Kadr jest przypisany do URL-a
+  filmu, przechwytywany z pierwszej wczytanej klatki i pokazywany od razu przy
+  kolejnych startach. Stare wpisy są przycinane.
+- **Przepisanie 2.0 beta.** Wykrywanie dashboardu, filtry i wybór sceny są
+  sterowane zdarzeniami; każda sesja wideo ma własny dekoder, a pobierania są
+  współdzielone. To `2.0.0-beta.2`: po aktualizacji sprawdź dashboardy.
 
-## Co dodaje ta implementacja
+Pełne porównanie, uwagi aktualizacyjne i niezmienione klucze:
+[docs/DIFFERENCES.pl.md](docs/DIFFERENCES.pl.md). Dodatek i konfigurator:
+[docs/ADDON.md](docs/ADDON.md). Parametry Cielo i galeria:
+[docs/CIELO.pl.md](docs/CIELO.pl.md).
 
-Wtyczka obsługuje konfigurację
-`animated_background:`: wybór widoku dashboardu, mapowanie stanów, filtry
-użytkowników/urządzeń i odświeżanie. Zamiast ramki iframe z widocznym
-`<video>` (która rysuje na Androidzie duży znak PLAY) używa ukrytego
-dekodera, renderera canvas oraz własnego potoku kadrów i filmów:
+## Dokumentacja
 
-1. **Kadr jest przypisany do URL-a filmu.** Start dashboardu w innym stanie (albo
-   po podmianie pliku przez automatyzację) pokazuje pasujący kadr, a nie losową
-   starą klatkę.
-2. **Kadr jest zapisywany przy starcie, nie tylko w środku odtwarzania.** Ramka
-   jest przechwytywana od razu po wczytaniu filmu; losowe próbkowanie w trakcie
-   odtwarzania zostało usunięte. Kadr jest zapisywany z URL-em i znacznikiem
-   `:selected`.
-3. **Zapisany kadr jest używany tylko dla filmu, który jest naprawdę wybrany.**
-   Niepasujący kadr nie daje już starej klatki, a czarne tło jest widoczne tylko
-   do momentu przywrócenia właściwego kadru.
-4. **Brak `crossOrigin` przy wczytywaniu kadru.** Filmy z `/local` są
-   same-origin; żądanie ich w trybie `no-cors` było zbędnym szumem.
-5. **Natywny `<video>` ma 1x1, jest ukryty i bez kontrolek.** Widoczny element
-   wideo w WebView Androida dostaje nakładkę PLAY; tutaj element służy tylko jako
-   dekoder.
-6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
-   `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
-   rośnie bez końca.
-7. **Opcjonalne animowane niebo Cielo.** `renderer: cielo` rysuje pogodowe tło
-   (deszcz, śnieg, chmury, słońce/księżyc, pora dnia) na podstawie encji
-   `weather.*` zamiast odtwarzać wideo. Cielo Weather Card 0.1.4 (MIT) jest
-   dołączone wyłącznie jako tło: bez UI karty pogody, bez panelu prognozy i bez
-   osobnego resource'a. Domyślnym rendererem nadal jest wideo.
-
-Klucze konfiguracji, takie jak `entity`, `state_url`, filmy zależne od stanu,
-`video_cache` i `transparent_panel`, zachowują swoje pierwotne znaczenie dla
-zgodności.
-
-### Zachowanie integracji
-
-Kadr pojawia się po wybraniu tła, nie na ekranie startowym całej aplikacji.
-Przy włączonym debugowaniu opcja `display_user_agent` wypisuje identyfikator
-przeglądarki w konsoli. Filtr użytkowników w widoku lub grupie zastępuje obie
-listy użytkowników z dashboardu. Tak samo działa osobny filtr urządzeń.
-Oba warunki muszą być spełnione. W obrębie filtra wykluczenia mają pierwszeństwo,
-a pusta lista dozwolonych nie dopuszcza nikogo.
+| Chcę… | Zacznij tutaj |
+| --- | --- |
+| Zainstalować bez terminala | [Instalacja bez terminala](#instalacja-bez-terminala-zalecana) |
+| Skonfigurować w przeglądarce (bez YAML) | [Dashboard settings](docs/ADDON.md#dashboard-settings) |
+| Zobaczyć różnice względem oryginału | [docs/DIFFERENCES.pl.md](docs/DIFFERENCES.pl.md) |
+| Poznać parametry Cielo z GIF-ami | [docs/CIELO.pl.md](docs/CIELO.pl.md) |
+| Używać tła wideo | [Konfiguracja dashboardu](#konfiguracja-dashboardu) i [Jak działają lokalne filmy](#jak-działają-lokalne-filmy) |
+| Rozwiązać problem | [Rozwiązywanie problemów](#rozwiązywanie-problemów) |
+| Budować lub zmieniać wtyczkę | [Rozwój](#rozwój) |
 
 ## Wymagania
 
@@ -228,9 +212,18 @@ Jeśli HACS dodał zasób, nie dodawaj ręcznego zasobu z kolejnej sekcji.
 
 ## Konfiguracja dashboardu
 
-Konfiguracja znajduje się pod kluczem najwyższego poziomu
-`animated_background:` w dashboardzie (surowa konfiguracja), a nie w widoku
-ani w karcie. Nie ma integracji ani usługi backendowej:
+Zwykle nie edytujesz tego ręcznie. Z dodatkiem-instalatorem otwórz jego panel →
+**Dashboard settings**, wybierz dashboard w trybie storage, edytuj pola i naciśnij
+**Save to dashboard**. Obejmuje to renderer, encję pogody, mapowanie stanów,
+efekty Cielo, profile urządzeń i więcej; dodatek zachowuje widoki, grupy, filtry
+i nieznane klucze, robi kopię i zgłasza konflikt. Po zapisie odśwież Lovelace.
+Zobacz [docs/ADDON.md](docs/ADDON.md#dashboard-settings).
+
+Poniższy YAML to ten sam blok do wglądu, dla dashboardów w trybie YAML (dodatek
+może je tylko odczytać/skopiować) i dla konfiguracji w wersjonowaniu. Znajduje
+się pod kluczem najwyższego poziomu `animated_background:` w dashboardzie
+(surowa konfiguracja), a nie w widoku ani w karcie. Nie ma integracji ani
+usługi backendowej:
 
 ```yaml
 animated_background:
@@ -273,6 +266,8 @@ animated_background:
 W czasie działania dopasowanie celu profilu sprawdzane jest w kolejności: bezpośrednia encja przeglądarki Browser Mod (najbardziej szczegółowa), członkostwo w skonfigurowanej grupie Home Assistant, a na końcu podciąg `match` (bez rozróżniania wielkości liter) w user agencie przeglądarki (wygrywa najdłuższy). Role są rozwiązywane ze stanów `hass`, a dla Browser Mod z encji przeglądarki udostępnianych przez Browser Mod w bieżącej przeglądarce; jeśli Browser Mod nie jest dostępny lub przeglądarka nie jest w nim zarejestrowana, profil nadal pasuje przez `match`. Urządzenie bez dopasowania używa Default. Pasujący profil to kompletny snapshot: brakujące w `settings` klucze korzystają z domyślnych wartości aplikacji, a nie z Default, natomiast `default_url` i `state_url` zawsze pochodzą z Default. `views`, `groups`, filtry użytkowników/urządzeń ani samo `device_profiles` nie mogą być nadpisywane w profilu. Profil wymaga `device` i/lub `match`; bez żadnego z nich zapis zostanie odrzucony.
 
 ### Animowane niebo Cielo zamiast wideo (opcjonalnie)
+
+Pełny opis parametrów z galerią GIF-ów jest w [docs/CIELO.pl.md](docs/CIELO.pl.md).
 
 Ustaw `renderer: cielo` i wskaż `entity` jako encję `weather.*`. Niebo rysuje
 się na kanwie WebGL na cały viewport za dashboardem i reaguje na bieżące warunki,
@@ -344,15 +339,14 @@ i przywrócenie kluczy wideo. Gotowy przykład jest w
 
 ### Cielo w akcji
 
-Nagrane na prawdziwej instancji Home Assistant z ukrytego dashboardu testowego,
-z ukrytymi osobistymi elementami paska bocznego. Stan pogody i zegar były
-ustawione na potrzeby demonstracji; karty to zwykłe karty Lovelace.
+Pełna galeria — wszystkie scenerie, efekty, intensywności deszczu/śniegu/gradu i
+poziomy jakości — jest w [docs/CIELO.pl.md](docs/CIELO.pl.md). Klipy nagrano na
+ukrytym dashboardzie testowym `cielo-preview`, z ustalonym stanem pogody i
+zegarem dla każdej demonstracji.
 
-| Częściowe zachmurzenie · dzień · góry | Bezchmurna noc · wzgórza |
+| Zorza heavy · arktyczna noc | Intensywność deszczu · off → heavy |
 | --- | --- |
-| ![Cielo: częściowe zachmurzenie w dzień nad górami](docs/images/cielo-day.gif) | ![Cielo: bezchmurna noc nad wzgórzami](docs/images/cielo-night.gif) |
-| Ulewny deszcz · góry | Śnieg · wzgórza |
-| ![Cielo: ulewny deszcz nad górami](docs/images/cielo-rain.gif) | ![Cielo: śnieg nad wzgórzami](docs/images/cielo-snow.gif) |
+| ![Cielo: zorza heavy](docs/images/cielo/effect-aurora.gif) | ![Cielo: intensywność deszczu](docs/images/cielo/intensity-rain.gif) |
 
 ## Jak działają lokalne filmy
 

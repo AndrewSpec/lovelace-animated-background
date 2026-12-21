@@ -249,6 +249,26 @@ test('precipitation layer counts are uploaded as shader uniforms', () => {
   assert.equal(calls.uHailLayers, 0);
 });
 
+test('meteor effect uploads the same uniform name the shader declares', () => {
+  const { SkyRenderer } = setup();
+  const calls = {};
+  const gl = {
+    uniform1f(name, value) { calls[name] = value; },
+    uniform2f() {},
+    uniform3f() {},
+  };
+  const renderer = Object.create(SkyRenderer.prototype);
+  renderer.gl = gl;
+  const u = { uMeteors: 'uMeteors' };
+  const s = { meteors: 0.7 };
+  const v = { time: 0, wind: [0, 0], flash: 0, flashAz: 0, bolt: 0, boltSeed: 0, hfov: 2, hMin: -0.5, hMax: 0.6, front: 0, par: [0, 0], scenery: 1 };
+  SkyRenderer.prototype._uniforms.call(renderer, u, s, v, 320, 200);
+  assert.equal(calls.uMeteors, 0.7);
+  const shader = fs.readFileSync(path.join(cieloDir, '50-shader.js'), 'utf8');
+  assert.match(shader, /uniform float uMeteors;/);
+  assert.doesNotMatch(shader, /uniform float uMeteor;/);
+});
+
 test('max_fps caps the quality preset frame rate and ignores invalid values', () => {
   const { Background } = setup();
   const obj = backgroundObject(Background, 'auto');

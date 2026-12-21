@@ -88,7 +88,7 @@ uniform vec3 uSceneTint;
 uniform float uFx;
 uniform float uCloudType;
 uniform float uAurora;
-uniform float uMeteor;
+uniform float uMeteors;
 uniform float uRainbow;
 uniform float uHalo;
 uniform float uBirds;
@@ -633,7 +633,7 @@ void main() {
   }
 
   // Meteors: brief diagonal streaks, deterministic from time. Extra meteors need quality.
-  if (uMeteor > 0.001 && uNight > 0.05) {
+  if (uMeteors > 0.001 && uNight > 0.05) {
     vec2 mp = vec2(uv.x * uRes.x / uRes.y, uv.y);
     for (int i = 0; i < 3; i++) {
       if (float(i) == 0.0 || uFx > 3.5) {
@@ -651,7 +651,7 @@ void main() {
         float md = length(pa - ba * hseg);
         float fade = smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.8, 1.2, prog));
         float streak = (1.0 - smoothstep(0.0, 0.0016 + 0.0012 * (1.0 - hseg), md)) * hseg * hseg * fade;
-        col += vec3(0.85, 0.92, 1.0) * streak * uMeteor * uNight * 2.2;
+        col += vec3(0.85, 0.92, 1.0) * streak * uMeteors * uNight * 2.2;
       }
     }
   }

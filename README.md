@@ -1,5 +1,10 @@
 # Animated Background Extended for Home Assistant
 
+> **Why Extended?** The bundled **installer add-on** prepares the files and edits
+> the `animated_background:` block from **Dashboard settings** — no manual YAML
+> for storage-mode dashboards. It adds device profiles, Android-safe video and the
+> optional Cielo sky. [Full comparison](docs/DIFFERENCES.md).
+
 **Animated Background Extended for Home Assistant**: a Lovelace
 plugin with local videos, first-frame posters, a canvas renderer and an optional
 animated Cielo weather sky (no video files needed). It keeps the familiar
@@ -25,70 +30,49 @@ This branch contains the **2.0.0-beta.2** Lovelace integration. See
 [CHANGELOG.md](CHANGELOG.md) for changes and [NOTICE.md](NOTICE.md) for project
 history and the correction concerning v1.6.0.
 
-## What's new in 2.0
+## What is different from the original
 
-Version **2.0.0-beta.2** is a rewrite of the Lovelace integration that keeps the
-existing `animated_background:` configuration and media caches:
+This is the **Extended** edition of Animated Background. It keeps the
+`animated_background:` dashboard key, but the tablet/video pipeline, the
+installer and the configuration experience are rebuilt:
 
-- Dashboard discovery, view/group/user/device rules and scene selection are
-  event-driven and pure; the renderer no longer styles the entire document to
-  show a poster.
-- Each video session owns its decoder and frame callbacks. The same decoder
-  captures the first-frame poster, including for older cached videos that had
-  no preview.
-- In-flight downloads are shared between sessions, and a matching poster is
-  applied only after the dashboard has selected a scene.
-- `display_user_agent` logs the browser identifier to the console when debug
-  logging is enabled.
-- Cielo remains the optional animated sky (`renderer: cielo`). On touch tablets,
-  `auto` starts at `lite` and the watchdog can still fall back to a still
-  frame. Both local `lite` changes and the bundled MIT notices are documented.
-- Existing video, cache and view/group filter configuration continues to work.
-  This is a beta: verify your dashboards after upgrading, before a stable
-  release.
+- **Install and configure from the add-on.** The Installer add-on prepares the
+  helper files, the weekly video refresh and the example videos without a
+  terminal or a pasted token. Its **Dashboard settings** edit the
+  `animated_background:` block directly in storage-mode dashboards — no manual
+  YAML. It backs up before writing, keeps unknown keys and reports conflicts.
+  YAML stays supported for YAML-mode dashboards and version control.
+- **Cielo animated sky.** `renderer: cielo` draws a weather-driven sky from a
+  `weather.*` entity: condition, sun/moon, time, rain, snow, clouds and optional
+  atmospheric effects. It needs no video files and exposes no weather card UI.
+- **Device profiles.** Give a tablet, phone or browser its own renderer, Cielo
+  quality and effects, matched by Browser Mod entity, Home Assistant group or
+  User-Agent.
+- **No giant PLAY glyph on Android.** The background video is a hidden 1x1
+  decoder plus canvas, never a visible `<video>` element.
+- **Reliable first frame and bounded cache.** The poster is tied to the video
+  URL, captured from the first loaded frame and shown immediately on later
+  starts. Old entries are pruned.
+- **2.0 beta rewrite.** Dashboard discovery, filters and scene selection are
+  event-driven; each video session owns its decoder and downloads are shared.
+  This is `2.0.0-beta.2`: verify your dashboards after upgrading.
 
-## What this implementation adds
+The full comparison, upgrade notes and the unchanged configuration keys are in
+[docs/DIFFERENCES.md](docs/DIFFERENCES.md). Installer and configurator details:
+[docs/ADDON.md](docs/ADDON.md). Cielo parameters and the visual gallery:
+[docs/CIELO.md](docs/CIELO.md).
 
-The plugin uses `animated_background:` for dashboard view resolution, state mapping, user/device filters
-and refresh handling. Instead of an iframe with a visible `<video>` (which draws
-the large PLAY overlay on Android WebView), it uses a hidden decoder, a canvas
-renderer and its own poster and video pipeline:
+## Documentation
 
-1. **Poster is keyed by video URL.** Starting the dashboard with a different
-   state (or after the automation replaced a file) shows the matching poster
-   instead of a random old frame.
-2. **Posters are saved at start, not only in the middle of playback.** A frame
-   is captured as soon as the video loads; the old random mid-video sampling is
-   gone. The poster is stored with the URL and a `:selected` marker.
-3. **The stored poster is only used for the video that is actually requested.**
-   A mismatched poster no longer produces a stale frame, and the black floor is
-   used while the correct poster is being restored.
-4. **No `crossOrigin` on the poster loading.** Videos served from `/local` are
-   same-origin; requesting them as CORS in `no-cors` mode was pointless noise.
-5. **The native `<video>` element is 1x1, hidden, and has no controls.** On
-   Android WebView a visible video element gets the built-in PLAY overlay; this
-   keeps the element as a decoder only.
-6. **Cache management is local.** CacheStorage entries are pruned to
-   `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
-   cannot grow forever.
-7. **Optional Cielo animated sky.** Set `renderer: cielo` to draw a live
-   weather sky (rain, snow, clouds, sun/moon, time of day) from a Home Assistant
-   `weather.*` entity instead of playing video. Cielo Weather Card 0.1.4 (MIT)
-   is bundled background-only: no weather card UI, no forecast deck, no extra
-   resource. Video remains the default renderer.
-
-Configuration keys such as `entity`, `state_url`, views, groups, user/device
-filters, `refresh_interval`, `refresh_on_update`, `opacity`,
-`transparent_panel` and `video_cache` keep their original meaning for
-compatibility.
-
-### Integration behavior
-
-The poster appears once the dashboard selects a video, not on the global HA
-startup screen. In debug mode, display_user_agent prints to the browser console.
-A view or group that sets a user filter replaces both dashboard user lists.
-Device filters work the same way, independently. Both checks must pass. Within
-one policy, exclusions win and an empty inclusion list allows nobody.
+| I want to… | Start here |
+| --- | --- |
+| Install without a terminal | [Install without a terminal](#install-without-a-terminal-recommended) |
+| Configure from the browser (no YAML) | [Dashboard settings](docs/ADDON.md#dashboard-settings) |
+| See what changed vs the original | [docs/DIFFERENCES.md](docs/DIFFERENCES.md) |
+| Explore Cielo parameters with GIFs | [docs/CIELO.md](docs/CIELO.md) |
+| Use video backgrounds | [Dashboard configuration](#dashboard-configuration) and [How the local videos work](#how-the-local-videos-work) |
+| Fix a problem | [Troubleshooting](#troubleshooting) |
+| Build or change the plugin | [Development](#development) |
 
 ## Requirements
 
@@ -231,9 +215,19 @@ If you prefer to copy files yourself:
 
 ## Dashboard configuration
 
-The configuration lives under the top-level `animated_background:` key of the
-dashboard (raw configuration), not inside a view or a card. There is no
-integration or backend service:
+You normally do not edit this by hand. With the Installer add-on, open its
+panel → **Dashboard settings**, choose a storage-mode dashboard, edit the
+fields and press **Save to dashboard**. That covers the renderer, weather
+entity, state mapping, Cielo effects, device profiles and more; it preserves
+views, groups, filters and unknown keys, backs up first and reports conflicts.
+Refresh Lovelace afterwards. See
+[docs/ADDON.md](docs/ADDON.md#dashboard-settings).
+
+The YAML below is the same block for reference, for YAML-mode dashboards
+(which the add-on can only read/copy) and for version-controlled setups. It
+lives under the top-level `animated_background:` key of the dashboard (raw
+configuration), not inside a view or a card. There is no integration or
+backend service:
 
 ```yaml
 animated_background:
@@ -276,6 +270,9 @@ animated_background:
 At runtime a profile target is checked in this order: a direct Browser Mod browser entity match (most specific), membership in a configured Home Assistant group, then the case-insensitive `match` substring against the browser user agent (the longest substring wins). Roles are resolved from `hass` states and, for Browser Mod, from the browser entities exposed by Browser Mod in the current browser; if Browser Mod is not available or the browser is not registered there, the profile still matches by `match`. An unmatched device uses Default. A matching profile is a complete snapshot: keys missing in its `settings` fall back to application defaults, not to Default, while `default_url` and `state_url` always come from Default. `views`, `groups`, user/device filters and `device_profiles` itself cannot be overridden inside a profile. A profile needs a `device` and/or a `match`; without either, saving is rejected.
 
 ### Cielo animated sky instead of video (optional)
+
+The full parameter reference with a GIF for every option is in
+[docs/CIELO.md](docs/CIELO.md).
 
 Set `renderer: cielo` and point `entity` at a `weather.*` entity. The sky is
 drawn on a full-viewport WebGL canvas behind the dashboard and reacts to the
@@ -344,15 +341,14 @@ keys. A ready-made example is in [`haos/lovelace-cielo.yaml`](haos/lovelace-ciel
 
 ### Cielo in action
 
-Recorded on a real Home Assistant instance from a hidden test dashboard, with
-personal sidebar items hidden. The weather state and clock were set for the
-demo; the cards are ordinary Lovelace cards.
+The full visual gallery — all sceneries, effects, rain/snow/hail intensities and
+quality tiers — is in [docs/CIELO.md](docs/CIELO.md). The clips are recorded on
+a hidden `cielo-preview` test dashboard, with the weather state and clock fixed
+for each demo.
 
-| Partly cloudy · day · mountains | Clear night · hills |
+| Aurora heavy · arctic night | Rain intensity · off → heavy |
 | --- | --- |
-| ![Cielo partly cloudy day over mountains](docs/images/cielo-day.gif) | ![Cielo clear night over hills](docs/images/cielo-night.gif) |
-| Pouring rain · mountains | Snow · hills |
-| ![Cielo pouring rain over mountains](docs/images/cielo-rain.gif) | ![Cielo snow over hills](docs/images/cielo-snow.gif) |
+| ![Cielo aurora heavy](docs/images/cielo/effect-aurora.gif) | ![Cielo rain intensity](docs/images/cielo/intensity-rain.gif) |
 
 ## How the local videos work
 
