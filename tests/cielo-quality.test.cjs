@@ -5,12 +5,10 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const cieloDir = path.join(root, 'vendor', 'cielo', 'src');
-const cieloSource = fs.readdirSync(cieloDir)
-  .filter(name => name.endsWith('.js'))
-  .sort()
-  .map(name => {
-    const source = fs.readFileSync(path.join(cieloDir, name), 'utf8');
+const { cieloDir, cieloModules, readShaderSource } = require('./cielo-modules.cjs');
+const cieloSource = cieloModules()
+  .map(({ name, file }) => {
+    const source = fs.readFileSync(file, 'utf8');
     // Expose the internal quality table and renderer class to the test without
     // adding any production hook.
     return name === '60-renderer.js'
@@ -157,7 +155,7 @@ test('lite and low keep a 480x300-class sky while rendering precipitation at out
 });
 
 test('the precipitation composite shader and uniforms are present', () => {
-  const shader = fs.readFileSync(path.join(cieloDir, '50-shader.js'), 'utf8');
+  const shader = readShaderSource();
   assert.match(shader, /#ifndef SKY_ONLY/);
   assert.match(shader, /#ifdef COMPOSITE/);
   assert.match(shader, /uniform sampler2D uSky/);
@@ -264,7 +262,7 @@ test('meteor effect uploads the same uniform name the shader declares', () => {
   const v = { time: 0, wind: [0, 0], flash: 0, flashAz: 0, bolt: 0, boltSeed: 0, hfov: 2, hMin: -0.5, hMax: 0.6, front: 0, par: [0, 0], scenery: 1 };
   SkyRenderer.prototype._uniforms.call(renderer, u, s, v, 320, 200);
   assert.equal(calls.uMeteors, 0.7);
-  const shader = fs.readFileSync(path.join(cieloDir, '50-shader.js'), 'utf8');
+  const shader = readShaderSource();
   assert.match(shader, /uniform float uMeteors;/);
   assert.doesNotMatch(shader, /uniform float uMeteor;/);
 });

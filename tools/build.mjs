@@ -31,9 +31,18 @@ const notices = [read('LICENSE'), read('vendor/cielo/LICENSE'), read('vendor/cie
   .map(text => text.trim().replace(/[ \t]+$/gm, '').replaceAll('*/', '* /')).join('\n\n');
 
 const cieloDir = join(root, "vendor", "cielo", "src");
+const shaderDir = join(cieloDir, "shaders");
 const cieloFiles = readdirSync(cieloDir).filter((name) => name.endsWith(".js")).sort();
-const cieloSource = cieloFiles
-  .map((name) => `// ---- Cielo ${name} ----\n${read("vendor", "cielo", "src", name).trim()}\n`)
+const shaderFiles = readdirSync(shaderDir).filter((name) => name.endsWith(".js")).sort();
+const cieloEntries = cieloFiles.flatMap((name) => {
+  const entries = name === "50-shader.js"
+    ? shaderFiles.map((shader) => ({ label: `shaders/${shader}`, path: join("vendor", "cielo", "src", "shaders", shader) }))
+    : [];
+  entries.push({ label: name, path: join("vendor", "cielo", "src", name) });
+  return entries;
+});
+const cieloSource = cieloEntries
+  .map(({ label, path }) => `// ---- Cielo ${label} ----\n${read(path).trim()}\n`)
   .join("\n")
   .replaceAll("__VERSION__", `${cielo.version}-bg`);
 
@@ -69,5 +78,5 @@ if (process.argv.includes("--check")) {
   console.log(`dist/animated-background.js ${pkg.version} is up to date (${kb} KiB)`);
 } else {
   writeFileSync(dist, out);
-  console.log(`dist/animated-background.js ${pkg.version} (Cielo ${cielo.version}, ${cieloFiles.length} modules, ${kb} KiB)`);
+  console.log(`dist/animated-background.js ${pkg.version} (Cielo ${cielo.version}, ${cieloEntries.length} modules, ${kb} KiB)`);
 }

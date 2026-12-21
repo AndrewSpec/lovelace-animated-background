@@ -12,6 +12,14 @@ own `1.x` versions and does not renumber the original date-tagged releases.
 - Dedicated differences guide (`docs/DIFFERENCES.md` and `.pl.md`) and a
   reorganized README that leads with the add-on configuration workflow instead
   of manual dashboard YAML.
+### Changed
+- `window_drops` now renders soft, translucent, irregular glass beads with
+  defocused rims and refraction shading instead of a regular lattice of opaque
+  ovals; the gallery clip was re-recorded with the new look.
+- The Cielo sky GLSL is split into `vendor/cielo/src/shaders/`, one module per
+  shader or effect (core, sky, clouds, terrain, each atmospheric effect,
+  precipitation, main). `50-shader.js` now only assembles the fragments; the
+  built shader output is unchanged.
 ### Fixed
 - Meteors now render in the Cielo sky. The shader declared `uMeteor` while
   the renderer uploaded `uMeteors`, so the uniform was always zero.

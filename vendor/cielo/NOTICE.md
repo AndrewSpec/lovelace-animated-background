@@ -15,10 +15,14 @@ except for these local changes:
   `rainbow`, `halo`, `birds`, `puddles`, `window_drops`, `mist`, `season`,
   `wind_effects`, `snow_cover`, `heat_shimmer`) from weather, sun position
   and temperature, applying `auto`/`off`/level caps.
-- `50-shader.js`: evaluates the scene layers, foreground surfaces, water
-  reflections, snow cover, puddles and atmospheric effect overlays. The
-  `uRainLayers`, `uSnowLayers` and `uHailLayers` uniforms still gate the
-  precipitation particle layers.
+- `50-shader.js` and `src/shaders/` (new): the GLSL is split into one
+  module per shader or effect under `shaders/` (core plumbing, sky dome,
+  clouds, terrain/scenery, each atmospheric effect, precipitation and the main
+  entry points); `50-shader.js` only assembles the fragments into
+  `SKY_COMMON` / `SKY_FRAG`. The shader evaluates the scene layers,
+  foreground surfaces, water reflections, snow cover, puddles and atmospheric
+  effect overlays. The `uRainLayers`, `uSnowLayers` and `uHailLayers`
+  uniforms still gate the precipitation particle layers.
 - `55-cinema.js`: cloud shaping respects the cloud-type uniform.
 - `60-renderer.js`: The `lite` preset sets `dpr: 1`, capping the device pixel
   ratio at 1 instead of the default 2 when sizing the rendering canvas. The

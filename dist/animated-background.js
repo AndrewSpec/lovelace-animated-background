@@ -64,10 +64,14 @@ except for these local changes:
   `rainbow`, `halo`, `birds`, `puddles`, `window_drops`, `mist`, `season`,
   `wind_effects`, `snow_cover`, `heat_shimmer`) from weather, sun position
   and temperature, applying `auto`/`off`/level caps.
-- `50-shader.js`: evaluates the scene layers, foreground surfaces, water
-  reflections, snow cover, puddles and atmospheric effect overlays. The
-  `uRainLayers`, `uSnowLayers` and `uHailLayers` uniforms still gate the
-  precipitation particle layers.
+- `50-shader.js` and `src/shaders/` (new): the GLSL is split into one
+  module per shader or effect under `shaders/` (core plumbing, sky dome,
+  clouds, terrain/scenery, each atmospheric effect, precipitation and the main
+  entry points); `50-shader.js` only assembles the fragments into
+  `SKY_COMMON` / `SKY_FRAG`. The shader evaluates the scene layers,
+  foreground surfaces, water reflections, snow cover, puddles and atmospheric
+  effect overlays. The `uRainLayers`, `uSnowLayers` and `uHailLayers`
+  uniforms still gate the precipitation particle layers.
 - `55-cinema.js`: cloud shaping respects the cloud-type uniform.
 - `60-renderer.js`: The `lite` preset sets `dpr: 1`, capping the device pixel
   ratio at 1 instead of the default 2 when sizing the rendering canvas. The
@@ -1539,22 +1543,16 @@ function seasonInfo(t, lat) {
   return { mode, name: ["spring", "summer", "autumn", "winter"][mode - 1] };
 }
 
-// ---- Cielo 50-shader.js ----
-// Single-pass procedural sky fragment shader (WebGL 1 / GLSL ES 1.00).
-// Renders the atmospheric gradient, celestial bodies, raymarched volumetric clouds,
-// lightning, layered parallax terrain with aerial perspective, fog, and precipitation.
-// Raymarch sample counts (STEPS, LSTEPS) are injected as #define directives at compile time.
-// With CLOUD_TEX defined (cinema tier) the clouds come from the accumulated cloud pass in
-// 55-cinema.js instead of the inline raymarch, and light shafts are added on top.
+// ---- Cielo shaders/00-core.js ----
+// Core sky shader plumbing shared by every effect: vertex/fullscreen passes, precision, uniforms, noise and math helpers.
 
+// Fullscreen triangle vertex shader.
 const SKY_VERT = `
 attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `;
 
-// Separable 5-tap Gaussian used to smooth the low-resolution sky target before
-// it is upsampled by the precipitation composite pass. Keeps the sky target at
-// its cheap size while removing the per-pixel ray-march jitter pattern.
+// Separable 5-tap Gaussian that smooths the low-resolution sky target before it is upsampled by the precipitation composite pass. Keeps the sky target at its cheap size while removing the per-pixel ray-march jitter pattern.
 const SKY_BLUR_FRAG = `
 precision highp float;
 uniform sampler2D uTex;
@@ -1569,6 +1567,7 @@ void main() {
 }
 `;
 
+// Fragment precision preamble (highp where available).
 const SKY_PRECISION = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -1577,8 +1576,8 @@ precision mediump float;
 #endif
 `;
 
-// Uniforms and helpers shared by the sky shader and the cinema cloud pass.
-const SKY_COMMON = `
+// Uniform declarations shared by the sky shader and the cinema cloud pass.
+const SKY_UNIFORMS = `
 uniform vec2 uRes;
 uniform float uTime;
 uniform sampler2D uNoise;
@@ -1649,12 +1648,10 @@ uniform float uPx;
 #ifdef COMPOSITE
 uniform sampler2D uSky;
 #endif
+`;
 
-// Cloud slab altitude bounds [CB, CT] and maximum raymarch distance in world units.
-const float CB = 1.0;
-const float CT = 2.6;
-const float TMAX = 44.0;
-
+// Hash and sampling noise helpers.
+const SKY_NOISE = `
 float hash11(float p) {
   p = fract(p * 0.1031);
   p *= p + 33.33;
@@ -1685,66 +1682,10 @@ float noise1(float x) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(hash11(i), hash11(i + 1.0), f);
 }
+`;
 
-// 5-octave 1D fBM normalized to [0, 1]; ridged blends between rolling hills and sharp peaks.
-float terrain(float x, float ridged) {
-  float s = 0.0;
-  float a = 0.5;
-  float f = 1.0;
-  for (int i = 0; i < 5; i++) {
-    float n = noise1(x * f + float(i) * 17.31);
-    n = mix(n, 1.0 - abs(2.0 * n - 1.0), ridged);
-    s += a * n;
-    a *= 0.5;
-    f *= 2.13;
-  }
-  return s / 0.96875;
-}
-
-// Scene layer silhouettes. Every kind returns 0..1 and is evaluated in a fixed
-// four-slot loop so switching scenery only changes uniforms.
-float duneShape(float x) {
-  float n = terrain(x, 0.0);
-  return clamp(0.55 * n + 0.45 * (0.5 + 0.5 * sin(x * 2.1 + n * 5.0)), 0.0, 1.0);
-}
-float mesaShape(float x) {
-  float m = terrain(x, 0.5);
-  float t = floor(m * 5.0) / 5.0;
-  return clamp(mix(t, m, 0.3) + 0.08 * sin(x * 3.0 + m * 2.0), 0.0, 1.0);
-}
-float coniferShape(float x) {
-  float n = terrain(x, 0.4);
-  float cell = floor(x * 4.0);
-  float f = fract(x * 4.0);
-  float cone = 1.0 - abs(f * 2.0 - 1.0);
-  float h = 0.55 + 0.45 * hash11(cell + 3.1);
-  float spike = cone * h * (0.7 + 0.3 * hash11(cell + 8.7));
-  return clamp(0.22 + 0.55 * n + 0.23 * spike, 0.0, 1.0);
-}
-float cityShape(float x) {
-  float cell = floor(x * 3.0);
-  float f = fract(x * 3.0);
-  float h = 0.35 + 0.65 * hash11(cell * 1.7 + 4.0);
-  float roof = smoothstep(0.0, 0.08, f) * (1.0 - smoothstep(0.92, 1.0, f));
-  return clamp(h * roof + 0.06 * noise1(x * 18.0), 0.0, 1.0);
-}
-float acaciaShape(float x) {
-  float cell = floor(x * 2.4);
-  float f = fract(x * 2.4) - 0.5;
-  float h = 0.45 + 0.4 * hash11(cell + 5.2);
-  float trunk = (1.0 - smoothstep(0.03, 0.07, abs(f))) * 0.45;
-  float canopy = (1.0 - smoothstep(0.08, 0.42, abs(f))) * (0.85 - 0.5 * f * f) * h;
-  return clamp(max(trunk, canopy) + 0.08 * noise1(x * 9.0), 0.0, 1.0);
-}
-float layerShape(float x, float kind, float ridged) {
-  if (kind < 0.5) return terrain(x, ridged);
-  if (kind < 1.5) return duneShape(x);
-  if (kind < 2.5) return mesaShape(x);
-  if (kind < 3.5) return coniferShape(x);
-  if (kind < 4.5) return cityShape(x);
-  return acaciaShape(x);
-}
-
+// Small shared math helpers (safe normalize, phase, gaussian, highlight roll-off).
+const SKY_MATH = `
 // Guarded 2D normalization that avoids NaN on degenerate zero-length horizontal projections.
 vec2 safeNorm2(vec2 v) {
   float l = length(v);
@@ -1769,7 +1710,13 @@ vec3 softClip(vec3 c) {
   vec3 hi = 1.0 - 0.2 * exp(-(c - 0.8) / 0.2);
   return mix(c, hi, step(0.8, c));
 }
+`;
 
+// ---- Cielo shaders/10-sky.js ----
+// Sky dome gradient, stars, Milky Way, moon and sun. The sky dome is part of the shared base; the night and solar fragments are inserted in the single-pass main.
+
+// Sky dome radiance function; sharp = 0 omits the tight solar corona so horizon samples reused for haze and fog do not stretch into a vertical glare band.
+const SKY_SKY_DOME = `
 // Sky dome
 
 // Evaluates background sky radiance. Setting sharp = 0 omits the tight solar corona
@@ -1800,10 +1747,8 @@ vec3 skyColor(vec3 rd, float sharp) {
 }
 `;
 
-const SKY_FRAG =
-  SKY_PRECISION +
-  SKY_COMMON +
-  `
+// Night-sky and moon disc helpers.
+const SKY_SKY_FUNCS = `
 vec3 starField(float az, float hh) {
   vec2 g = vec2(az, hh) * 62.0;
   vec2 id = floor(g);
@@ -1846,7 +1791,41 @@ vec3 moonDisc(vec3 rd) {
   float edge = 1.0 - smoothstep(0.94, 1.0, d);
   return vec3(1.0, 0.96, 0.88) * (lit * tex * 1.3 + 0.03) * edge;
 }
+`;
 
+// Stars and Milky Way compositing in the single-pass main.
+const SKY_NIGHT_FRAG = `
+  if (uNight > 0.001 && hh > -0.05) {
+    float above = smoothstep(-0.02, 0.12, hh);
+    float azStar = az + uTime * 0.0008;
+    col += (starField(azStar, hh) + milkyWay(azStar, hh)) * uNight * above;
+  }
+  if (uMoonVis > 0.001) col += moonDisc(rd) * uMoonVis;
+`;
+
+// Solar disc compositing in the single-pass main.
+const SKY_SUN_FRAG = `
+  if (uSunVis > 0.001) {
+    float mu = dot(rd, uSunDir);
+    // Attenuate the solar disc under overcast skies while leaving a muted glow in fog.
+    float veil = (1.0 - smoothstep(0.7, 0.92, uCover)) * (1.0 - 0.7 * uFog);
+    col += uSunCol * smoothstep(0.9988, 0.99905, mu) * 9.0 * uSunVis * veil;
+  }
+`;
+
+// ---- Cielo shaders/20-clouds.js ----
+// Volumetric raymarched clouds and the cinema-tier accumulated cloud texture with crepuscular shafts.
+
+// Cloud slab altitude bounds [CB, CT] and maximum raymarch distance in world units.
+const SKY_CLOUD_CONSTANTS = `
+// Cloud slab altitude bounds [CB, CT] and maximum raymarch distance in world units.
+const float CB = 1.0;
+const float CT = 2.6;
+const float TMAX = 44.0;
+`;
+
+// Inline cloud raymarch (#ifndef CLOUD_TEX) and the cinema CLOUD_TEX branch with light shafts.
+const SKY_CLOUD_FUNCS = `
 #ifndef CLOUD_TEX
 // Volumetric clouds
 
@@ -1966,7 +1945,245 @@ vec3 shafts(vec2 uv, vec3 rd, float jit, float cover, float hh) {
   return uGlow * halo * k * beam * (1.0 - 0.6 * cover);
 }
 #endif
+`;
 
+// Cloud compositing in the single-pass main (accumulated texture vs inline raymarch).
+const SKY_CLOUDS_FRAG = `
+#ifdef CLOUD_TEX
+  // Cinema: clouds arrive shaded and hazed from the cloud pass. Lightning lights them
+  // here, so the accumulated layer stays steady while the flash stays instant.
+  vec4 cl = texture2D(uClouds, uv);
+  cl.rgb += vec3(0.8, 0.85, 1.0) * uFlash * exp(-abs(az - uFlashAz) * 3.2) * 0.8 * cl.a;
+  col = col * (1.0 - cl.a) + cl.rgb;
+  col += shafts(uv, rd, jit, cl.a, hh);
+#else
+  float dist;
+  vec4 cl = clouds(rd, jit, az, dist);
+  // Blend distant clouds into the horizon color via exponential aerial perspective.
+  cl.rgb = mix(cl.rgb, hz * cl.a, (1.0 - exp(-dist * 0.035)) * 0.85);
+  col = col * (1.0 - cl.a) + cl.rgb;
+#endif
+`;
+
+// ---- Cielo shaders/25-puddles.js ----
+// Puddles on ground surfaces.
+
+// Puddle mask and ripple highlight in the ground shading block.
+const SKY_PUDDLES_FRAG = `
+      if (uPuddles > 0.001) {
+        float pmask = smoothstep(0.52, 0.72, noise1(azB * 6.0 + 1.0) * 0.6 + noise1(azB * 13.0 + 2.0) * 0.4) * depth;
+        vec3 pcol = mix(uAmbTop, hz, 0.45) * 1.05 + uGlow * 0.12 * gs;
+        g = mix(g, pcol, pmask * 0.55 * uPuddles);
+        float ring = sin((hh - cf) * 180.0 - uTime * 6.0) * 0.5 + 0.5;
+        g += vec3(0.04, 0.05, 0.06) * ring * pmask * uPuddles * (0.3 + 0.7 * uRain);
+      }
+`;
+
+// ---- Cielo shaders/26-season.js ----
+// Seasonal tint and seasonal particles.
+
+// Season tint definition in the single-pass main.
+const SKY_SEASON_TINT_FRAG = `
+  vec3 seasonTint = vec3(1.0);
+  if (uSeason > 0.001) {
+    if (uSeasonMode < 1.5) seasonTint = vec3(0.95, 1.06, 0.9);
+    else if (uSeasonMode < 2.5) seasonTint = vec3(0.92, 1.05, 0.86);
+    else if (uSeasonMode < 3.5) seasonTint = vec3(1.12, 0.86, 0.55);
+    else seasonTint = vec3(0.92, 0.98, 1.08);
+    seasonTint = mix(vec3(1.0), seasonTint, uSeason);
+  }
+`;
+
+// Seasonal particles (petals, fireflies, leaves, dust) inside addPrecip.
+const SKY_SEASON_PRECIP_FRAG = `
+  if (uSeason > 0.01) {
+    if (uSeasonMode < 1.5) {
+      float petal = flakeLayer(sp, 8.0, 0.6, 0.4, px, 12.0, 3.0, 0.55);
+      col = precipMix(col, vec3(1.0, 0.8, 0.88) * (0.6 + 0.4 * (1.0 - uNight)), clamp(petal, 0.0, 1.0) * 0.7 * uSeason);
+    } else if (uSeasonMode < 2.5) {
+      if (uNight > 0.15) {
+        float ff = flakeLayer(sp, 4.5, 0.08, 0.3, px, 14.0, 2.6, 0.6);
+        float tw = 0.45 + 0.55 * sin(uTime * 2.2 + sp.x * 30.0);
+        col += vec3(0.75, 0.95, 0.3) * ff * (0.5 + 0.5 * tw) * uSeason * uNight * 0.9;
+      }
+    } else if (uSeasonMode < 3.5) {
+      float leaf = flakeLayer(sp, 7.0, 1.1, 0.45, px, 16.0, 3.4, 0.4);
+      col = precipMix(col, vec3(0.9, 0.5, 0.22) * (0.55 + 0.45 * (1.0 - uNight)), clamp(leaf, 0.0, 1.0) * 0.75 * uSeason);
+    } else {
+      float dust = flakeLayer(sp, 9.0, 0.7, 0.4, px, 18.0, 2.4, 0.12);
+      col = precipMix(col, vec3(0.92, 0.95, 1.0) * (0.5 + 0.5 * (1.0 - uNight)), clamp(dust, 0.0, 1.0) * 0.7 * uSeason);
+    }
+  }
+`;
+
+// ---- Cielo shaders/27-snow-cover.js ----
+// Snow ground colour and snow cover on layers/foreground.
+
+// Snow ground colour definition in the single-pass main.
+const SKY_SNOW_GROUND_FRAG = `
+  vec3 snowGroundCol = mix(vec3(0.10, 0.12, 0.16), vec3(0.86, 0.90, 0.95), 1.0 - uNight);
+`;
+
+// Snow cap seam in the scene layer loop.
+const SKY_SNOW_CAP_FRAG = `
+        float cap = (1.0 - smoothstep(0.0, 0.05, c - hh)) * uSnowCover;
+        rc = mix(rc, snowGroundCol * (0.55 + 0.45 * uExposure), cap * 0.75);
+`;
+
+// Ground snow cover seam in the foreground shading block.
+const SKY_SNOW_COVER_FRAG = `
+      if (uSnowCover > 0.001) g = mix(g, snowGroundCol * (0.55 + 0.45 * uExposure), uSnowCover * 0.6);
+`;
+
+// ---- Cielo shaders/28-window-drops.js ----
+// Near-window rain droplets.
+
+// Drops on a near window pane. Soft, translucent beads with irregular outlines and a faint wet trail; returns (body, highlight, shadow) masks for the compositor.
+const SKY_WINDOW_DROPS_FUNC = `
+// Drops on a near window pane. Soft, translucent beads with irregular outlines and a
+// faint wet trail; returns (body, highlight, shadow) masks for the compositor.
+vec3 windowDrops(vec2 p, float amount, float px, float seed) {
+  vec2 q = p * 4.6 + seed * 11.3;
+  q.y += uTime * 0.03;
+  vec2 id = floor(q);
+  vec2 f = fract(q) - 0.5;
+  float r0 = hash12(id + 4.2 + seed);
+  float dens = 0.7 + 0.3 * noise1(p.x * 1.5 + p.y * 2.0 + seed * 7.0);
+  if (r0 > amount * 0.72 * dens) return vec3(0.0);
+  vec2 o = (vec2(hash12(id + 1.1 + seed), hash12(id + 2.7 + seed)) - 0.5) * 0.44;
+  vec2 d = f - o;
+  float sr = hash12(id + 9.3 + seed);
+  float size = mix(0.06, 0.175, sr * sr) * (0.72 + 0.28 * amount);
+  size = max(size, px * 3.0);
+  float width = mix(0.68, 1.08, hash12(id + 5.9 + seed));
+  // A minority of beads are stretched (about to slide), the rest stay rounder.
+  float slide = step(0.82, hash12(id + 13.3 + seed));
+  float stretch = mix(0.78, 1.22, hash12(id + 19.9 + seed)) * (1.0 + 0.3 * slide);
+  float yy = d.y / (size * stretch);
+  float taper = mix(1.0, 0.8, smoothstep(-0.2, 1.0, yy));
+  vec2 du = vec2(d.x / (size * width * taper), yy);
+  du.x += (hash12(id + 31.7 + seed) - 0.5) * 0.3 * du.y;
+  float ph1 = hash12(id + 11.7 + seed) * 6.2831853;
+  float ph2 = hash12(id + 17.1 + seed) * 6.2831853;
+  // Domain warp gives each bead a lumpy, coalesced outline instead of a symmetric oval.
+  vec2 wu = du;
+  wu.x += 0.2 * sin(du.y * 2.1 + ph1) + 0.1 * sin(du.y * 4.3 + ph2);
+  wu.y += 0.2 * sin(du.x * 1.9 + ph2) + 0.1 * sin(du.x * 3.9 + ph1);
+  float ang = atan(wu.y, wu.x);
+  float wob = 1.0 + 0.08 * sin(ang * 3.0 + ph1 * 1.3) + 0.06 * sin(ang * 2.0 + ph2 * 1.7) +
+    0.04 * sin(ang * 4.0 + ph1 * 2.1) + 0.025 * sin(ang * 5.0 + ph2 * 1.1);
+  float dist = length(wu) / wob;
+  vec2 dir = wu / max(length(wu), 1e-4);
+  // Soft defocused silhouette plus broad refraction shading instead of a crisp oval.
+  float body = 1.0 - smoothstep(0.58, 1.08, dist);
+  float halo = 1.0 - smoothstep(0.85, 1.5, dist);
+  float top = smoothstep(-0.1, 0.9, dir.y);
+  float bottom = smoothstep(-0.1, 0.9, -dir.y);
+  float rim = smoothstep(0.42, 0.86, dist) * (1.0 - smoothstep(0.88, 1.28, dist));
+  float lit = body * 0.14 + rim * bottom * 0.5 + halo * 0.035;
+  float dark = rim * top * 0.5 + body * top * 0.04;
+  vec2 glPos = vec2((hash12(id + 21.3 + seed) - 0.5) * 0.6, -0.48);
+  float gl = 1.0 - smoothstep(0.0, 0.65, length((wu - glPos) * vec2(1.0, 1.6)));
+  lit += gl * gl * 0.4 * body;
+  // Faint wet trail smeared above the bead.
+  float trailOn = step(0.45, hash12(id + 27.9 + seed));
+  float tx = d.x + sin(d.y * 12.0 + ph1) * 0.03;
+  float trail = (1.0 - smoothstep(0.0, size * width * 0.55, abs(tx))) *
+    smoothstep(0.02, 0.16, d.y) * (1.0 - smoothstep(0.28, 0.56, d.y));
+  trail *= trailOn * (1.0 - smoothstep(0.35, 0.52, f.y)) * smoothstep(0.35, 0.9, amount) * 0.22;
+  lit += trail * 0.6;
+  float bodyOut = body * (0.6 + 0.4 * r0);
+  return vec3(bodyOut, clamp(lit, 0.0, 1.0), clamp(dark, 0.0, 1.0));
+}
+`;
+
+// Window droplet compositing inside addPrecip (second layer on uFx > 1.5).
+const SKY_WINDOW_DROPS_FRAG = `
+  if (uWindowDrops > 0.001) {
+    vec3 d1 = windowDrops(sp, uWindowDrops, px, 0.0);
+    vec3 lens = col * 0.94 + windowAdd((uAmbTop * 0.4 + uHorizon * 0.2) * 0.35);
+    col = mix(col, lens, d1.x * 0.24);
+    vec3 glintCol = windowAdd((uAmbTop + uHorizon) * 0.35 +
+      vec3(0.06, 0.065, 0.07) * (1.0 - uNight * 0.5));
+    col += glintCol * d1.y * 0.6;
+    col *= 1.0 - d1.z * 0.24;
+    if (uFx > 1.5) {
+      vec3 d2 = windowDrops(sp * 2.2 + vec2(3.1, 1.7), uWindowDrops * 0.75, px / 2.2, 4.7);
+      vec3 lens2 = col * 0.95 + windowAdd((uAmbTop * 0.3 + uHorizon * 0.15) * 0.3);
+      col = mix(col, lens2, d2.x * 0.18);
+      col += glintCol * d2.y * 0.45;
+      col *= 1.0 - d2.z * 0.16;
+    }
+  }
+`;
+
+// ---- Cielo shaders/30-terrain.js ----
+// Scenery silhouettes, foreground terrain/water surfaces and scene layers.
+
+// Terrain fBM and scene layer shape functions.
+const SKY_TERRAIN_FUNCS = `
+// 5-octave 1D fBM normalized to [0, 1]; ridged blends between rolling hills and sharp peaks.
+float terrain(float x, float ridged) {
+  float s = 0.0;
+  float a = 0.5;
+  float f = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float n = noise1(x * f + float(i) * 17.31);
+    n = mix(n, 1.0 - abs(2.0 * n - 1.0), ridged);
+    s += a * n;
+    a *= 0.5;
+    f *= 2.13;
+  }
+  return s / 0.96875;
+}
+
+// Scene layer silhouettes. Every kind returns 0..1 and is evaluated in a fixed
+// four-slot loop so switching scenery only changes uniforms.
+float duneShape(float x) {
+  float n = terrain(x, 0.0);
+  return clamp(0.55 * n + 0.45 * (0.5 + 0.5 * sin(x * 2.1 + n * 5.0)), 0.0, 1.0);
+}
+float mesaShape(float x) {
+  float m = terrain(x, 0.5);
+  float t = floor(m * 5.0) / 5.0;
+  return clamp(mix(t, m, 0.3) + 0.08 * sin(x * 3.0 + m * 2.0), 0.0, 1.0);
+}
+float coniferShape(float x) {
+  float n = terrain(x, 0.4);
+  float cell = floor(x * 4.0);
+  float f = fract(x * 4.0);
+  float cone = 1.0 - abs(f * 2.0 - 1.0);
+  float h = 0.55 + 0.45 * hash11(cell + 3.1);
+  float spike = cone * h * (0.7 + 0.3 * hash11(cell + 8.7));
+  return clamp(0.22 + 0.55 * n + 0.23 * spike, 0.0, 1.0);
+}
+float cityShape(float x) {
+  float cell = floor(x * 3.0);
+  float f = fract(x * 3.0);
+  float h = 0.35 + 0.65 * hash11(cell * 1.7 + 4.0);
+  float roof = smoothstep(0.0, 0.08, f) * (1.0 - smoothstep(0.92, 1.0, f));
+  return clamp(h * roof + 0.06 * noise1(x * 18.0), 0.0, 1.0);
+}
+float acaciaShape(float x) {
+  float cell = floor(x * 2.4);
+  float f = fract(x * 2.4) - 0.5;
+  float h = 0.45 + 0.4 * hash11(cell + 5.2);
+  float trunk = (1.0 - smoothstep(0.03, 0.07, abs(f))) * 0.45;
+  float canopy = (1.0 - smoothstep(0.08, 0.42, abs(f))) * (0.85 - 0.5 * f * f) * h;
+  return clamp(max(trunk, canopy) + 0.08 * noise1(x * 9.0), 0.0, 1.0);
+}
+float layerShape(float x, float kind, float ridged) {
+  if (kind < 0.5) return terrain(x, ridged);
+  if (kind < 1.5) return duneShape(x);
+  if (kind < 2.5) return mesaShape(x);
+  if (kind < 3.5) return coniferShape(x);
+  if (kind < 4.5) return cityShape(x);
+  return acaciaShape(x);
+}
+`;
+
+// Crest silhouettes and aerial-perspective ridge shading.
+const SKY_CREST_FUNCS = `
 // Terrain silhouettes (uScenery: 0 = none, 1 = mountains, 2 = hills)
 
 float crest0(float x) {
@@ -1996,287 +2213,10 @@ vec3 ridgeColor(float c, float hh, float haze, vec3 hz, vec3 rd, float pxh) {
   float rim = (1.0 - smoothstep(0.0, pxh * 3.0, c - hh)) * (s2 * s2 * s2) * (uSunset * 0.8 + 0.2 * uSunVis);
   return col + uGlow * rim * 0.6;
 }
+`;
 
-// Screen-space precipitation layers
-
-float rainLayer(vec2 p, float scale, float speed, float amount, float px, float seed, float width) {
-  p.x += p.y * uSlant;
-  vec2 q = vec2(p.x * scale, p.y * scale * 0.18 + uTime * speed + seed);
-  float cx = floor(q.x);
-  q.y += hash11(cx + seed * 13.0) * 10.0;
-  vec2 id = vec2(cx, floor(q.y));
-  vec2 f = fract(q);
-  if (hash12(id + seed) > amount * 0.9) return 0.0;
-  float x0 = 0.15 + 0.7 * hash12(id + 7.7 + seed);
-  float w = px * scale * width;
-  float line = 1.0 - smoothstep(0.0, w, abs(f.x - x0));
-  float len = 0.25 + 0.35 * hash12(id + 3.3);
-  return line * (1.0 - smoothstep(0.0, len, f.y));
-}
-
-float flakeLayer(vec2 p, float scale, float speed, float amount, float px, float seed, float size, float sway) {
-  p.x += p.y * uSlant * 0.6;
-  vec2 q = p * scale;
-  q.y += uTime * speed;
-  vec2 id = floor(q);
-  vec2 f = fract(q) - 0.5;
-  float r = hash12(id + seed);
-  if (r > amount) return 0.0;
-  vec2 o = (vec2(hash12(id + 1.3 + seed), hash12(id + 5.1 + seed)) - 0.5) * 0.55;
-  o.x += sin(uTime * (0.8 + r) + r * 40.0) * sway;
-  float d = length(f - o) / (px * scale);
-  return 1.0 - smoothstep(size * 0.35, size, d);
-}
-
-// Drops on a near window pane: sliding beads with a short vertical trail.
-float windowDrops(vec2 p, float amount, float px) {
-  vec2 q = p * 11.0;
-  q.y += uTime * 0.05;
-  vec2 id = floor(q);
-  vec2 f = fract(q) - 0.5;
-  float r = hash12(id + 4.2);
-  if (r > amount * 0.85) return 0.0;
-  vec2 o = (vec2(hash12(id + 1.1), hash12(id + 2.7)) - 0.5) * 0.45;
-  float d = length((f - o) * vec2(1.0, 0.75));
-  float drop = 1.0 - smoothstep(0.07 + 0.05 * r, 0.15 + 0.07 * r, d);
-  float trail = (1.0 - smoothstep(0.0, 0.03, abs(f.x - o.x - sin(q.y * 7.0 + r * 20.0) * 0.02))) *
-    (1.0 - smoothstep(0.05, 0.45, f.y)) * 0.35;
-  return clamp(drop + trail, 0.0, 1.0);
-}
-
-// Tiny V-shaped bird silhouette in aspect-corrected screen coordinates.
-float birdGlyph(vec2 uv, float aspect, vec2 pos, float size, float flap) {
-  vec2 d = (uv - pos) * vec2(aspect, 1.0) / size;
-  float wing = abs(d.x);
-  float y = d.y + wing * wing * 0.55 - wing * 0.18 + flap * wing * 0.12;
-  float body = 1.0 - smoothstep(0.0, 0.22, abs(y));
-  return body * (1.0 - smoothstep(0.7, 1.0, wing));
-}
-
-#ifndef SKY_ONLY
-vec3 precipMix(vec3 col, vec3 c, float a) {
-#ifdef COMPOSITE
-  // The sky target stores tone-mapped linear light, so match that domain for particles.
-  c = softClip(max(c * uExposure, vec3(0.0)));
-#endif
-  return mix(col, c, a);
-}
-
-// Screen-space precipitation in linear light. sp is aspect-corrected screen
-// position and px is the inverse reference height used for drop/flake sizes.
-vec3 addPrecip(vec3 col, vec2 sp, float px) {
-  if (uRain > 0.01 && uRainLayers > 0.5) {
-    float r = rainLayer(sp, 13.0, 2.1, uRain, px, 0.0, 1.6) * 0.6;
-    if (uRainLayers > 1.5) r += rainLayer(sp, 23.0, 2.7, uRain, px, 1.7, 1.2) * 0.42;
-    if (uRainLayers > 2.5) r += rainLayer(sp, 38.0, 3.3, uRain, px, 3.3, 1.0) * 0.3;
-    vec3 rc = mix(uHorizon, vec3(0.9), 0.55) * 0.8 + uAmbTop + vec3(0.6, 0.65, 0.8) * uFlash * 0.5;
-    col = precipMix(col, rc, clamp(r, 0.0, 1.0) * 0.55);
-  }
-  if (uSnow > 0.01 && uSnowLayers > 0.5) {
-    float s = flakeLayer(sp, 6.0, 1.6, uSnow * 0.55, px, 0.0, 3.4, 0.16);
-    if (uSnowLayers > 1.5) s += flakeLayer(sp, 10.0, 1.8, uSnow * 0.6, px, 2.1, 2.4, 0.14) * 0.8;
-    if (uSnowLayers > 2.5) s += flakeLayer(sp, 16.0, 2.0, uSnow * 0.65, px, 4.7, 1.7, 0.12) * 0.6;
-    vec3 sc = clamp(uAmbTop * 2.5 + uLightCol * 0.4, vec3(0.16), vec3(1.0));
-    col = precipMix(col, sc, clamp(s, 0.0, 1.0) * 0.9);
-  }
-  if (uHail > 0.01 && uHailLayers > 0.5) {
-    float g = flakeLayer(sp, 9.0, 9.0, uHail * 0.45, px, 8.0, 2.8, 0.02);
-    if (uHailLayers > 1.5) g += flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
-    vec3 gc = clamp(uAmbTop * 2.8 + uLightCol * 0.5, vec3(0.2), vec3(1.0));
-    col = precipMix(col, gc, clamp(g, 0.0, 1.0) * 0.85);
-  }
-  if (uSeason > 0.01) {
-    if (uSeasonMode < 1.5) {
-      float petal = flakeLayer(sp, 8.0, 0.6, 0.4, px, 12.0, 3.0, 0.55);
-      col = precipMix(col, vec3(1.0, 0.8, 0.88) * (0.6 + 0.4 * (1.0 - uNight)), clamp(petal, 0.0, 1.0) * 0.7 * uSeason);
-    } else if (uSeasonMode < 2.5) {
-      if (uNight > 0.15) {
-        float ff = flakeLayer(sp, 4.5, 0.08, 0.3, px, 14.0, 2.6, 0.6);
-        float tw = 0.45 + 0.55 * sin(uTime * 2.2 + sp.x * 30.0);
-        col += vec3(0.75, 0.95, 0.3) * ff * (0.5 + 0.5 * tw) * uSeason * uNight * 0.9;
-      }
-    } else if (uSeasonMode < 3.5) {
-      float leaf = flakeLayer(sp, 7.0, 1.1, 0.45, px, 16.0, 3.4, 0.4);
-      col = precipMix(col, vec3(0.9, 0.5, 0.22) * (0.55 + 0.45 * (1.0 - uNight)), clamp(leaf, 0.0, 1.0) * 0.75 * uSeason);
-    } else {
-      float dust = flakeLayer(sp, 9.0, 0.7, 0.4, px, 18.0, 2.4, 0.12);
-      col = precipMix(col, vec3(0.92, 0.95, 1.0) * (0.5 + 0.5 * (1.0 - uNight)), clamp(dust, 0.0, 1.0) * 0.7 * uSeason);
-    }
-  }
-  if (uWindowDrops > 0.001) {
-    float wd = windowDrops(sp, uWindowDrops, px);
-    col = precipMix(col, col * 0.8 + uAmbTop * 0.6 + vec3(0.15, 0.17, 0.2) * 0.4, wd * 0.75);
-    if (uFx > 1.5) {
-      float wd2 = windowDrops(sp * vec2(0.65, 0.8) + vec2(3.1, 1.7), uWindowDrops * 0.8, px / 0.75);
-      col = precipMix(col, col * 0.85 + uAmbTop * 0.5, wd2 * 0.45);
-    }
-  }
-  return col;
-}
-#endif
-
-#ifdef COMPOSITE
-// Second pass: upsample the low-resolution tone-mapped sky and draw the
-// precipitation at the output resolution. This is the WebGL 1 path.
-void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  vec3 col = texture2D(uSky, uv).rgb;
-  vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
-  col = addPrecip(col, sp, uPx);
-  col = max(col, vec3(0.0));
-  col = pow(col, vec3(1.0 / 2.2));
-  col += (hash12(gl_FragCoord.xy + fract(uTime) * 17.0) - 0.5) / 255.0;
-  gl_FragColor = vec4(col, 1.0);
-}
-#else
-void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  float azB = (uv.x - 0.5) * uHfov;
-  float az = azB + uPar.x * 0.015;
-  float hh = mix(uHMin, uHMax, uv.y) + uPar.y * 0.012;
-  vec3 rd = normalize(vec3(sin(az), hh, cos(az)));
-  float pxh = (uHMax - uHMin) / uRes.y;
-  // Interleaved gradient noise (Jimenez 2014) offsets the initial raymarch step per pixel.
-  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-
-  vec3 col = skyColor(rd, 1.0);
-  vec3 hz = skyColor(normalize(vec3(rd.x, 0.03, rd.z)), 0.0);
-
-  if (uNight > 0.001 && hh > -0.05) {
-    float above = smoothstep(-0.02, 0.12, hh);
-    float azStar = az + uTime * 0.0008;
-    col += (starField(azStar, hh) + milkyWay(azStar, hh)) * uNight * above;
-  }
-  if (uMoonVis > 0.001) col += moonDisc(rd) * uMoonVis;
-  if (uSunVis > 0.001) {
-    float mu = dot(rd, uSunDir);
-    // Attenuate the solar disc under overcast skies while leaving a muted glow in fog.
-    float veil = (1.0 - smoothstep(0.7, 0.92, uCover)) * (1.0 - 0.7 * uFog);
-    col += uSunCol * smoothstep(0.9988, 0.99905, mu) * 9.0 * uSunVis * veil;
-  }
-
-  // Aurora curtains: one band everywhere, a second curtain on non-lite quality.
-  if (uAurora > 0.001 && uNight > 0.02) {
-    float n1 = noise1(azB * 1.6 + uTime * 0.03);
-    float n2 = noise1(azB * 3.1 - uTime * 0.022 + 7.0);
-    float ray = 0.55 + 0.45 * noise1(azB * 42.0 + uTime * 0.25);
-    float y1 = 0.16 + 0.10 * n1 + 0.12 * sin(azB * 2.0 + n2 * 3.0);
-    float d1 = (hh - y1) / 0.16;
-    float band = exp(-d1 * d1) * ray;
-    if (uFx > 1.5) {
-      float n3 = noise1(azB * 2.3 + 4.0 - uTime * 0.04);
-      float y2 = 0.30 + 0.14 * n3;
-      float d2 = (hh - y2) / 0.22;
-      band += exp(-d2 * d2) * (0.5 + 0.5 * noise1(azB * 30.0 - uTime * 0.2)) * 0.55;
-    }
-    float aMod = 0.35 + 0.65 * (0.5 + 0.5 * sin(azB * 1.3 + n1 * 4.0 + uTime * 0.02));
-    vec3 ac = mix(vec3(0.15, 1.0, 0.55), vec3(0.45, 0.3, 0.95), smoothstep(0.15, 0.55, hh));
-    col += ac * band * aMod * uAurora * uNight * smoothstep(0.02, 0.18, hh) * 0.55;
-  }
-
-  // Meteors: brief diagonal streaks, deterministic from time. Extra meteors need quality.
-  if (uMeteors > 0.001 && uNight > 0.05) {
-    vec2 mp = vec2(uv.x * uRes.x / uRes.y, uv.y);
-    for (int i = 0; i < 3; i++) {
-      if (float(i) == 0.0 || uFx > 3.5) {
-        float fi = float(i);
-        float period = 5.0 + 4.0 * fi;
-        float t = fract(uTime / period + 0.37 * fi + 0.11);
-        vec2 start = vec2(0.15 + 0.6 * hash11(fi * 3.7 + 1.0), 0.55 + 0.3 * hash11(fi * 5.1 + 2.0));
-        vec2 dirv = normalize(vec2(0.75, -0.55));
-        float prog = t * 1.4;
-        vec2 head = start + dirv * prog * 0.6;
-        vec2 tail = head - dirv * 0.16;
-        vec2 pa = mp - tail;
-        vec2 ba = head - tail;
-        float hseg = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
-        float md = length(pa - ba * hseg);
-        float fade = smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.8, 1.2, prog));
-        float streak = (1.0 - smoothstep(0.0, 0.0016 + 0.0012 * (1.0 - hseg), md)) * hseg * hseg * fade;
-        col += vec3(0.85, 0.92, 1.0) * streak * uMeteors * uNight * 2.2;
-      }
-    }
-  }
-
-  // Rainbow opposite the sun (42 degree primary arc, faint secondary on higher quality).
-  if (uRainbow > 0.001 && rd.y > 0.02) {
-    float ca = acos(clamp(dot(rd, -uSunDir), -1.0, 1.0));
-    float r1 = gauss(ca, 0.752, 0.010);
-    float g1 = gauss(ca, 0.730, 0.011);
-    float b1 = gauss(ca, 0.708, 0.012);
-    vec3 rb = vec3(r1, g1, b1) * 0.55;
-    if (uFx > 2.5) {
-      rb += vec3(gauss(ca, 0.96, 0.02), gauss(ca, 0.94, 0.02), gauss(ca, 0.92, 0.02)) * 0.18;
-    }
-    col += rb * uRainbow * smoothstep(0.0, 0.08, rd.y) * (0.7 + 0.3 * (1.0 - uCover));
-  }
-
-  // 22 degree halo around the sun or moon when thin cloud/fog is present.
-  if (uHalo > 0.001) {
-    vec3 hsrc = uSunVis > uMoonVis * 0.6 ? uSunDir : uMoonDir;
-    float hang = acos(clamp(dot(rd, hsrc), -1.0, 1.0));
-    float ring = gauss(hang, 0.38, 0.022) * 0.35 + gauss(hang, 0.42, 0.05) * 0.08;
-    vec3 hc = mix(vec3(1.0, 0.95, 0.85), vec3(0.75, 0.85, 1.0), smoothstep(0.36, 0.42, hang));
-    col += hc * ring * uHalo * max(uSunVis, uMoonVis) * 1.2;
-  }
-
-#ifdef CLOUD_TEX
-  // Cinema: clouds arrive shaded and hazed from the cloud pass. Lightning lights them
-  // here, so the accumulated layer stays steady while the flash stays instant.
-  vec4 cl = texture2D(uClouds, uv);
-  cl.rgb += vec3(0.8, 0.85, 1.0) * uFlash * exp(-abs(az - uFlashAz) * 3.2) * 0.8 * cl.a;
-  col = col * (1.0 - cl.a) + cl.rgb;
-  col += shafts(uv, rd, jit, cl.a, hh);
-#else
-  float dist;
-  vec4 cl = clouds(rd, jit, az, dist);
-  // Blend distant clouds into the horizon color via exponential aerial perspective.
-  cl.rgb = mix(cl.rgb, hz * cl.a, (1.0 - exp(-dist * 0.035)) * 0.85);
-  col = col * (1.0 - cl.a) + cl.rgb;
-#endif
-
-  col += vec3(0.55, 0.6, 0.8) * uFlash * 0.1 * exp(-abs(az - uFlashAz) * 2.0) * smoothstep(-0.1, 0.3, hh);
-
-  if (uBirds > 0.001 && uFx > 0.5) {
-    float aspect = uRes.x / uRes.y;
-    for (int i = 0; i < 3; i++) {
-      if (float(i) == 0.0 || uFx > 2.5) {
-        float fi = float(i);
-        float dirx = 0.006 * (0.6 + 0.7 * fi);
-        vec2 pos = vec2(fract(0.1 + 0.28 * fi + uTime * dirx), 0.54 + 0.09 * fi + 0.04 * sin(uTime * 0.4 + fi * 2.0));
-        float size = 0.014 + 0.004 * fi;
-        float flap = sin(uTime * 7.0 + fi * 1.3);
-        float mask = birdGlyph(uv, aspect, pos, size, flap);
-        col = mix(col, mix(uRidge * 0.4, hz * 0.4, 0.3), mask * uBirds * 0.85);
-      }
-    }
-  }
-
-  if (uBolt > 0.001 && hh < 0.32 && hh > -0.12) {
-    float bx = uFlashAz + (noise1(hh * 18.0 + uBoltSeed) - 0.5) * 0.07 + (noise1(hh * 55.0 + uBoltSeed * 1.7) - 0.5) * 0.025;
-    float dx = abs(az - bx) / (uHfov / uRes.x);
-    float fadeTop = 1.0 - smoothstep(0.24, 0.32, hh);
-    col += vec3(0.8, 0.85, 1.0) * (exp(-dx * dx * 0.5) * 6.0 + exp(-dx * 0.25) * 0.25) * uBolt * fadeTop;
-    if (uFx > 2.5) {
-      float bx2 = uFlashAz - 0.08 + (noise1(hh * 14.0 + uBoltSeed * 2.3 + 4.0) - 0.5) * 0.06 +
-        (noise1(hh * 48.0 + uBoltSeed * 1.1) - 0.5) * 0.02;
-      float dx2 = abs(az - bx2) / (uHfov / uRes.x);
-      float fade2 = (1.0 - smoothstep(0.16, 0.26, hh)) * smoothstep(-0.05, 0.05, hh);
-      col += vec3(0.75, 0.8, 1.0) * (exp(-dx2 * dx2 * 0.6) * 2.8 + exp(-dx2 * 0.3) * 0.12) * uBolt * fade2 * 0.55;
-    }
-  }
-
-  float cf = uFront;
-  vec3 seasonTint = vec3(1.0);
-  if (uSeason > 0.001) {
-    if (uSeasonMode < 1.5) seasonTint = vec3(0.95, 1.06, 0.9);
-    else if (uSeasonMode < 2.5) seasonTint = vec3(0.92, 1.05, 0.86);
-    else if (uSeasonMode < 3.5) seasonTint = vec3(1.12, 0.86, 0.55);
-    else seasonTint = vec3(0.92, 0.98, 1.08);
-    seasonTint = mix(vec3(1.0), seasonTint, uSeason);
-  }
-  vec3 snowGroundCol = mix(vec3(0.10, 0.12, 0.16), vec3(0.86, 0.90, 0.95), 1.0 - uNight);
-
+// Scene silhouette layer loop; owns the snow cap seam.
+const SKY_LAYERS_FRAG = `
   // Scene silhouette layers: up to four fixed slots driven by uLayerA/uLayerB.
   if (uLayerCount > 0.5) {
     for (int i = 0; i < 4; i++) {
@@ -2296,14 +2236,16 @@ void main() {
           float lit = step(0.86, hash12(vec2(lx, ly) + 3.0)) * step(0.35, fract(lx * 0.37));
           rc += vec3(1.0, 0.78, 0.4) * lit * uNight * 0.8;
         }
-        float cap = (1.0 - smoothstep(0.0, 0.05, c - hh)) * uSnowCover;
-        rc = mix(rc, snowGroundCol * (0.55 + 0.45 * uExposure), cap * 0.75);
+${SKY_SNOW_CAP_FRAG}
         col = mix(col, rc, 1.0 - smoothstep(c - pxh, c + pxh, hh));
         if (float(i + 1) >= uLayerCount) cf = c;
       }
     }
   }
+`;
 
+// Foreground front ridge / water plane and ground surface shading; owns the snow cover and puddle seams.
+const SKY_FOREGROUND_FRAG = `
   // Foreground: front ridge for land scenes, a rippling water plane for water scenes.
   float frontH = uFront + 0.075 * (terrain((azB + uPar.x * 0.09) * 1.6 + 41.0, 0.0) - 0.5);
   bool isWater = uSurface > 5.5 && uSurface < 6.5;
@@ -2364,19 +2306,191 @@ void main() {
         float swayG = noise1(azB * 40.0 + uTime * 1.1) * sin(azB * 60.0 + uTime * 0.9);
         g += vec3(0.02, 0.03, 0.01) * (swayG - 0.25) * (0.3 + uWindEffects);
       }
-      if (uSnowCover > 0.001) g = mix(g, snowGroundCol * (0.55 + 0.45 * uExposure), uSnowCover * 0.6);
-      if (uPuddles > 0.001) {
-        float pmask = smoothstep(0.52, 0.72, noise1(azB * 6.0 + 1.0) * 0.6 + noise1(azB * 13.0 + 2.0) * 0.4) * depth;
-        vec3 pcol = mix(uAmbTop, hz, 0.45) * 1.05 + uGlow * 0.12 * gs;
-        g = mix(g, pcol, pmask * 0.55 * uPuddles);
-        float ring = sin((hh - cf) * 180.0 - uTime * 6.0) * 0.5 + 0.5;
-        g += vec3(0.04, 0.05, 0.06) * ring * pmask * uPuddles * (0.3 + 0.7 * uRain);
-      }
+${SKY_SNOW_COVER_FRAG}
+${SKY_PUDDLES_FRAG}
     }
     g += uGlow * rim * 0.5 + hz * (1.0 - smoothstep(0.0, pxh * 1.5, cf - hh)) * 0.12;
     col = mix(col, g, below);
   }
+`;
 
+// ---- Cielo shaders/40-aurora.js ----
+// Aurora curtains.
+
+// Aurora curtains: one band everywhere, a second curtain on non-lite quality.
+const SKY_AURORA_FRAG = `
+  // Aurora curtains: one band everywhere, a second curtain on non-lite quality.
+  if (uAurora > 0.001 && uNight > 0.02) {
+    float n1 = noise1(azB * 1.6 + uTime * 0.03);
+    float n2 = noise1(azB * 3.1 - uTime * 0.022 + 7.0);
+    float ray = 0.55 + 0.45 * noise1(azB * 42.0 + uTime * 0.25);
+    float y1 = 0.16 + 0.10 * n1 + 0.12 * sin(azB * 2.0 + n2 * 3.0);
+    float d1 = (hh - y1) / 0.16;
+    float band = exp(-d1 * d1) * ray;
+    if (uFx > 1.5) {
+      float n3 = noise1(azB * 2.3 + 4.0 - uTime * 0.04);
+      float y2 = 0.30 + 0.14 * n3;
+      float d2 = (hh - y2) / 0.22;
+      band += exp(-d2 * d2) * (0.5 + 0.5 * noise1(azB * 30.0 - uTime * 0.2)) * 0.55;
+    }
+    float aMod = 0.35 + 0.65 * (0.5 + 0.5 * sin(azB * 1.3 + n1 * 4.0 + uTime * 0.02));
+    vec3 ac = mix(vec3(0.15, 1.0, 0.55), vec3(0.45, 0.3, 0.95), smoothstep(0.15, 0.55, hh));
+    col += ac * band * aMod * uAurora * uNight * smoothstep(0.02, 0.18, hh) * 0.55;
+  }
+`;
+
+// ---- Cielo shaders/41-meteors.js ----
+// Meteor streaks.
+
+// Meteors: brief diagonal streaks, deterministic from time. Extra meteors need quality.
+const SKY_METEORS_FRAG = `
+  // Meteors: brief diagonal streaks, deterministic from time. Extra meteors need quality.
+  if (uMeteors > 0.001 && uNight > 0.05) {
+    vec2 mp = vec2(uv.x * uRes.x / uRes.y, uv.y);
+    for (int i = 0; i < 3; i++) {
+      if (float(i) == 0.0 || uFx > 3.5) {
+        float fi = float(i);
+        float period = 5.0 + 4.0 * fi;
+        float t = fract(uTime / period + 0.37 * fi + 0.11);
+        vec2 start = vec2(0.15 + 0.6 * hash11(fi * 3.7 + 1.0), 0.55 + 0.3 * hash11(fi * 5.1 + 2.0));
+        vec2 dirv = normalize(vec2(0.75, -0.55));
+        float prog = t * 1.4;
+        vec2 head = start + dirv * prog * 0.6;
+        vec2 tail = head - dirv * 0.16;
+        vec2 pa = mp - tail;
+        vec2 ba = head - tail;
+        float hseg = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+        float md = length(pa - ba * hseg);
+        float fade = smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.8, 1.2, prog));
+        float streak = (1.0 - smoothstep(0.0, 0.0016 + 0.0012 * (1.0 - hseg), md)) * hseg * hseg * fade;
+        col += vec3(0.85, 0.92, 1.0) * streak * uMeteors * uNight * 2.2;
+      }
+    }
+  }
+`;
+
+// ---- Cielo shaders/42-rainbow.js ----
+// Rainbow arcs.
+
+// Rainbow opposite the sun (42 degree primary arc, faint secondary on higher quality).
+const SKY_RAINBOW_FRAG = `
+  // Rainbow opposite the sun (42 degree primary arc, faint secondary on higher quality).
+  if (uRainbow > 0.001 && rd.y > 0.02) {
+    float ca = acos(clamp(dot(rd, -uSunDir), -1.0, 1.0));
+    float r1 = gauss(ca, 0.752, 0.010);
+    float g1 = gauss(ca, 0.730, 0.011);
+    float b1 = gauss(ca, 0.708, 0.012);
+    vec3 rb = vec3(r1, g1, b1) * 0.55;
+    if (uFx > 2.5) {
+      rb += vec3(gauss(ca, 0.96, 0.02), gauss(ca, 0.94, 0.02), gauss(ca, 0.92, 0.02)) * 0.18;
+    }
+    col += rb * uRainbow * smoothstep(0.0, 0.08, rd.y) * (0.7 + 0.3 * (1.0 - uCover));
+  }
+`;
+
+// ---- Cielo shaders/43-halo.js ----
+// 22 degree sun/moon halo.
+
+// 22 degree halo around the sun or moon when thin cloud/fog is present.
+const SKY_HALO_FRAG = `
+  // 22 degree halo around the sun or moon when thin cloud/fog is present.
+  if (uHalo > 0.001) {
+    vec3 hsrc = uSunVis > uMoonVis * 0.6 ? uSunDir : uMoonDir;
+    float hang = acos(clamp(dot(rd, hsrc), -1.0, 1.0));
+    float ring = gauss(hang, 0.38, 0.022) * 0.35 + gauss(hang, 0.42, 0.05) * 0.08;
+    vec3 hc = mix(vec3(1.0, 0.95, 0.85), vec3(0.75, 0.85, 1.0), smoothstep(0.36, 0.42, hang));
+    col += hc * ring * uHalo * max(uSunVis, uMoonVis) * 1.2;
+  }
+`;
+
+// ---- Cielo shaders/44-birds.js ----
+// Bird silhouettes.
+
+// Tiny V-shaped bird silhouette in aspect-corrected screen coordinates.
+const SKY_BIRD_GLYPH = `
+// Tiny V-shaped bird silhouette in aspect-corrected screen coordinates.
+float birdGlyph(vec2 uv, float aspect, vec2 pos, float size, float flap) {
+  vec2 d = (uv - pos) * vec2(aspect, 1.0) / size;
+  float wing = abs(d.x);
+  float y = d.y + wing * wing * 0.55 - wing * 0.18 + flap * wing * 0.12;
+  float body = 1.0 - smoothstep(0.0, 0.22, abs(y));
+  return body * (1.0 - smoothstep(0.7, 1.0, wing));
+}
+`;
+
+// Bird flock compositing in the single-pass main.
+const SKY_BIRDS_FRAG = `
+  if (uBirds > 0.001 && uFx > 0.5) {
+    float aspect = uRes.x / uRes.y;
+    for (int i = 0; i < 3; i++) {
+      if (float(i) == 0.0 || uFx > 2.5) {
+        float fi = float(i);
+        float dirx = 0.006 * (0.6 + 0.7 * fi);
+        vec2 pos = vec2(fract(0.1 + 0.28 * fi + uTime * dirx), 0.54 + 0.09 * fi + 0.04 * sin(uTime * 0.4 + fi * 2.0));
+        float size = 0.014 + 0.004 * fi;
+        float flap = sin(uTime * 7.0 + fi * 1.3);
+        float mask = birdGlyph(uv, aspect, pos, size, flap);
+        col = mix(col, mix(uRidge * 0.4, hz * 0.4, 0.3), mask * uBirds * 0.85);
+      }
+    }
+  }
+`;
+
+// ---- Cielo shaders/45-mist.js ----
+// Ground mist.
+
+// Mist band compositing in the single-pass main.
+const SKY_MIST_FRAG = `
+  if (uMist > 0.001) {
+    float mn = noise3(vec3(azB * 2.2 + uTime * 0.02, hh * 12.0, uTime * 0.015));
+    float mb = uMist * exp(-abs(hh - 0.015) * 12.0) * (0.5 + 0.5 * mn) * (0.4 + 0.6 * (1.0 - uNight * 0.5));
+    col = mix(col, fogc * 1.03, clamp(mb * 0.65, 0.0, 0.85));
+  }
+`;
+
+// ---- Cielo shaders/46-heat-shimmer.js ----
+// Heat shimmer near the horizon.
+
+// Heat shimmer compositing in the single-pass main.
+const SKY_HEAT_SHIMMER_FRAG = `
+  if (uHeatShimmer > 0.001) {
+    float hb = (1.0 - smoothstep(0.02, 0.07, abs(hh))) * uHeatShimmer;
+    float hs = sin(azB * 55.0 + hh * 140.0 + uTime * 1.6) * 0.5 + 0.5;
+    col = mix(col, hz * 1.05, hb * 0.12 * hs);
+    col += (hz - col) * hb * 0.05 * (noise1(azB * 30.0 + hh * 60.0 + uTime * 2.0) - 0.5);
+  }
+`;
+
+// ---- Cielo shaders/47-lightning.js ----
+// Lightning flash and bolt.
+
+// Ambient lightning flash in the single-pass main.
+const SKY_FLASH_FRAG = `
+  col += vec3(0.55, 0.6, 0.8) * uFlash * 0.1 * exp(-abs(az - uFlashAz) * 2.0) * smoothstep(-0.1, 0.3, hh);
+`;
+
+// Lightning bolt compositing in the single-pass main.
+const SKY_BOLT_FRAG = `
+  if (uBolt > 0.001 && hh < 0.32 && hh > -0.12) {
+    float bx = uFlashAz + (noise1(hh * 18.0 + uBoltSeed) - 0.5) * 0.07 + (noise1(hh * 55.0 + uBoltSeed * 1.7) - 0.5) * 0.025;
+    float dx = abs(az - bx) / (uHfov / uRes.x);
+    float fadeTop = 1.0 - smoothstep(0.24, 0.32, hh);
+    col += vec3(0.8, 0.85, 1.0) * (exp(-dx * dx * 0.5) * 6.0 + exp(-dx * 0.25) * 0.25) * uBolt * fadeTop;
+    if (uFx > 2.5) {
+      float bx2 = uFlashAz - 0.08 + (noise1(hh * 14.0 + uBoltSeed * 2.3 + 4.0) - 0.5) * 0.06 +
+        (noise1(hh * 48.0 + uBoltSeed * 1.1) - 0.5) * 0.02;
+      float dx2 = abs(az - bx2) / (uHfov / uRes.x);
+      float fade2 = (1.0 - smoothstep(0.16, 0.26, hh)) * smoothstep(-0.05, 0.05, hh);
+      col += vec3(0.75, 0.8, 1.0) * (exp(-dx2 * dx2 * 0.6) * 2.8 + exp(-dx2 * 0.3) * 0.12) * uBolt * fade2 * 0.55;
+    }
+  }
+`;
+
+// ---- Cielo shaders/55-atmosphere.js ----
+// Fog, rain curtain and haze.
+
+// Fog, rain curtain and haze compositing in the single-pass main.
+const SKY_ATMOSPHERE_FRAG = `
   vec3 fogc = mix(hz, vec3(dot(hz, vec3(0.3, 0.55, 0.15))), 0.4) * 1.08 + uAmbTop * 0.1;
   if (uFog > 0.001) {
     float fn = noise3(vec3(azB * 2.5 + uTime * 0.015, hh * 9.0, uTime * 0.01));
@@ -2390,23 +2504,155 @@ void main() {
     float curtain = noise1(azB * 9.0 + uTime * 0.15) * 0.6 + noise1(azB * 23.0 - uTime * 0.1) * 0.4;
     col = mix(col, hz * 0.65, uRain * (1.0 - smoothstep(0.0, 0.10, hh)) * 0.35 * curtain);
   }
-  if (uMist > 0.001) {
-    float mn = noise3(vec3(azB * 2.2 + uTime * 0.02, hh * 12.0, uTime * 0.015));
-    float mb = uMist * exp(-abs(hh - 0.015) * 12.0) * (0.5 + 0.5 * mn) * (0.4 + 0.6 * (1.0 - uNight * 0.5));
-    col = mix(col, fogc * 1.03, clamp(mb * 0.65, 0.0, 0.85));
-  }
-  if (uHeatShimmer > 0.001) {
-    float hb = (1.0 - smoothstep(0.02, 0.07, abs(hh))) * uHeatShimmer;
-    float hs = sin(azB * 55.0 + hh * 140.0 + uTime * 1.6) * 0.5 + 0.5;
-    col = mix(col, hz * 1.05, hb * 0.12 * hs);
-    col += (hz - col) * hb * 0.05 * (noise1(azB * 30.0 + hh * 60.0 + uTime * 2.0) - 0.5);
-  }
+`;
 
+// ---- Cielo shaders/60-precipitation.js ----
+// Precipitation particles, mix helpers and addPrecip compositor.
+
+// Screen-space rain and flake layers.
+const SKY_PRECIP_FUNCS = `
+// Screen-space precipitation layers
+
+float rainLayer(vec2 p, float scale, float speed, float amount, float px, float seed, float width) {
+  p.x += p.y * uSlant;
+  vec2 q = vec2(p.x * scale, p.y * scale * 0.18 + uTime * speed + seed);
+  float cx = floor(q.x);
+  q.y += hash11(cx + seed * 13.0) * 10.0;
+  vec2 id = vec2(cx, floor(q.y));
+  vec2 f = fract(q);
+  if (hash12(id + seed) > amount * 0.9) return 0.0;
+  float x0 = 0.15 + 0.7 * hash12(id + 7.7 + seed);
+  float w = px * scale * width;
+  float line = 1.0 - smoothstep(0.0, w, abs(f.x - x0));
+  float len = 0.25 + 0.35 * hash12(id + 3.3);
+  return line * (1.0 - smoothstep(0.0, len, f.y));
+}
+
+float flakeLayer(vec2 p, float scale, float speed, float amount, float px, float seed, float size, float sway) {
+  p.x += p.y * uSlant * 0.6;
+  vec2 q = p * scale;
+  q.y += uTime * speed;
+  vec2 id = floor(q);
+  vec2 f = fract(q) - 0.5;
+  float r = hash12(id + seed);
+  if (r > amount) return 0.0;
+  vec2 o = (vec2(hash12(id + 1.3 + seed), hash12(id + 5.1 + seed)) - 0.5) * 0.55;
+  o.x += sin(uTime * (0.8 + r) + r * 40.0) * sway;
+  float d = length(f - o) / (px * scale);
+  return 1.0 - smoothstep(size * 0.35, size, d);
+}
+`;
+
+// Precipitation helper and addPrecip section; owns the seasonal and window-droplet seams.
+const SKY_PRECIP_SECTION = `
+#ifndef SKY_ONLY
+vec3 precipMix(vec3 col, vec3 c, float a) {
+#ifdef COMPOSITE
+  // The sky target stores tone-mapped linear light, so match that domain for particles.
+  c = softClip(max(c * uExposure, vec3(0.0)));
+#endif
+  return mix(col, c, a);
+}
+
+vec3 windowAdd(vec3 c) {
+#ifdef COMPOSITE
+  return c * uExposure;
+#else
+  return c;
+#endif
+}
+
+// Screen-space precipitation in linear light. sp is aspect-corrected screen
+// position and px is the inverse reference height used for drop/flake sizes.
+vec3 addPrecip(vec3 col, vec2 sp, float px) {
+  if (uRain > 0.01 && uRainLayers > 0.5) {
+    float r = rainLayer(sp, 13.0, 2.1, uRain, px, 0.0, 1.6) * 0.6;
+    if (uRainLayers > 1.5) r += rainLayer(sp, 23.0, 2.7, uRain, px, 1.7, 1.2) * 0.42;
+    if (uRainLayers > 2.5) r += rainLayer(sp, 38.0, 3.3, uRain, px, 3.3, 1.0) * 0.3;
+    vec3 rc = mix(uHorizon, vec3(0.9), 0.55) * 0.8 + uAmbTop + vec3(0.6, 0.65, 0.8) * uFlash * 0.5;
+    col = precipMix(col, rc, clamp(r, 0.0, 1.0) * 0.55);
+  }
+  if (uSnow > 0.01 && uSnowLayers > 0.5) {
+    float s = flakeLayer(sp, 6.0, 1.6, uSnow * 0.55, px, 0.0, 3.4, 0.16);
+    if (uSnowLayers > 1.5) s += flakeLayer(sp, 10.0, 1.8, uSnow * 0.6, px, 2.1, 2.4, 0.14) * 0.8;
+    if (uSnowLayers > 2.5) s += flakeLayer(sp, 16.0, 2.0, uSnow * 0.65, px, 4.7, 1.7, 0.12) * 0.6;
+    vec3 sc = clamp(uAmbTop * 2.5 + uLightCol * 0.4, vec3(0.16), vec3(1.0));
+    col = precipMix(col, sc, clamp(s, 0.0, 1.0) * 0.9);
+  }
+  if (uHail > 0.01 && uHailLayers > 0.5) {
+    float g = flakeLayer(sp, 9.0, 9.0, uHail * 0.45, px, 8.0, 2.8, 0.02);
+    if (uHailLayers > 1.5) g += flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
+    vec3 gc = clamp(uAmbTop * 2.8 + uLightCol * 0.5, vec3(0.2), vec3(1.0));
+    col = precipMix(col, gc, clamp(g, 0.0, 1.0) * 0.85);
+  }
+${SKY_SEASON_PRECIP_FRAG}
+${SKY_WINDOW_DROPS_FRAG}
+  return col;
+}
+#endif
+`;
+
+// Precipitation call in the single-pass main (skipped for the linear SKY_ONLY target).
+const SKY_MAIN_PRECIP_FRAG = `
 #ifndef SKY_ONLY
   vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
   col = addPrecip(col, sp, uPx);
 #endif
+`;
 
+// ---- Cielo shaders/70-main.js ----
+// Main entry points for the composite (two-pass) and single-pass shaders.
+
+// Second pass: upsample the low-resolution tone-mapped sky and draw the precipitation at the output resolution. This is the WebGL 1 path.
+const SKY_COMPOSITE_MAIN = `
+// Second pass: upsample the low-resolution tone-mapped sky and draw the
+// precipitation at the output resolution. This is the WebGL 1 path.
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec3 col = texture2D(uSky, uv).rgb;
+  vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
+  col = addPrecip(col, sp, uPx);
+  col = max(col, vec3(0.0));
+  col = pow(col, vec3(1.0 / 2.2));
+  col += (hash12(gl_FragCoord.xy + fract(uTime) * 17.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// Single-pass main; stitches the per-effect fragments in draw order.
+const SKY_MAIN = `
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float azB = (uv.x - 0.5) * uHfov;
+  float az = azB + uPar.x * 0.015;
+  float hh = mix(uHMin, uHMax, uv.y) + uPar.y * 0.012;
+  vec3 rd = normalize(vec3(sin(az), hh, cos(az)));
+  float pxh = (uHMax - uHMin) / uRes.y;
+  // Interleaved gradient noise (Jimenez 2014) offsets the initial raymarch step per pixel.
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+
+  vec3 col = skyColor(rd, 1.0);
+  vec3 hz = skyColor(normalize(vec3(rd.x, 0.03, rd.z)), 0.0);
+
+${SKY_NIGHT_FRAG}
+${SKY_SUN_FRAG}
+${SKY_AURORA_FRAG}
+${SKY_METEORS_FRAG}
+${SKY_RAINBOW_FRAG}
+${SKY_HALO_FRAG}
+${SKY_CLOUDS_FRAG}
+${SKY_FLASH_FRAG}
+${SKY_BIRDS_FRAG}
+${SKY_BOLT_FRAG}
+  float cf = uFront;
+${SKY_SEASON_TINT_FRAG}
+${SKY_SNOW_GROUND_FRAG}
+${SKY_LAYERS_FRAG}
+${SKY_FOREGROUND_FRAG}
+${SKY_ATMOSPHERE_FRAG}
+${SKY_MIST_FRAG}
+${SKY_HEAT_SHIMMER_FRAG}
+${SKY_MAIN_PRECIP_FRAG}
   // Exposure, soft highlight roll-off, gamma encoding, and 8-bit dithering to reduce banding.
   col *= uExposure;
   col = softClip(max(col, vec3(0.0)));
@@ -2419,8 +2665,40 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 #endif
 }
-#endif
 `;
+
+// ---- Cielo 50-shader.js ----
+// Assembly of the procedural sky fragment shader (WebGL 1 / GLSL ES 1.00).
+// Each shader/effect lives in its own module under ./shaders/; this file only stitches
+// the fragments into the constants consumed by 55-cinema.js and 60-renderer.js.
+// Raymarch sample counts (STEPS, LSTEPS) are injected as #define directives at compile time.
+// With CLOUD_TEX defined (cinema tier) the clouds come from the accumulated cloud pass in
+// 55-cinema.js instead of the inline raymarch, and light shafts are added on top.
+
+// Uniforms and helpers shared by the sky shader and the cinema cloud pass.
+const SKY_COMMON =
+  SKY_UNIFORMS +
+  SKY_CLOUD_CONSTANTS +
+  SKY_NOISE +
+  SKY_TERRAIN_FUNCS +
+  SKY_MATH +
+  SKY_SKY_DOME;
+
+const SKY_FRAG =
+  SKY_PRECISION +
+  SKY_COMMON +
+  SKY_SKY_FUNCS +
+  SKY_CLOUD_FUNCS +
+  SKY_CREST_FUNCS +
+  SKY_PRECIP_FUNCS +
+  SKY_WINDOW_DROPS_FUNC +
+  SKY_BIRD_GLYPH +
+  SKY_PRECIP_SECTION +
+  "\n#ifdef COMPOSITE\n" +
+  SKY_COMPOSITE_MAIN +
+  "\n#else\n" +
+  SKY_MAIN +
+  "\n#endif\n";
 
 // ---- Cielo 55-cinema.js ----
 // Cinema quality tier (WebGL 2 / GLSL ES 3.00).

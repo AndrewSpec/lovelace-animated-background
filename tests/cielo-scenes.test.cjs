@@ -5,18 +5,16 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const cieloDir = path.join(root, 'vendor', 'cielo', 'src');
+const { cieloModules } = require('./cielo-modules.cjs');
 
 function loadSkyModel() {
   const exported = [
     '40-sky-model.js',
     '45-scenes.js',
   ];
-  const source = fs.readdirSync(cieloDir)
-    .filter(name => name.endsWith('.js'))
-    .sort()
-    .map(name => {
-      const text = fs.readFileSync(path.join(cieloDir, name), 'utf8');
+  const source = cieloModules()
+    .map(({ name, file }) => {
+      const text = fs.readFileSync(file, 'utf8');
       if (name === '40-sky-model.js') {
         return text + '\nglobalThis.__cieloScenesTest = { buildSkyTarget, CONDITION_LOOK };\n';
       }
