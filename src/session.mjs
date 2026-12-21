@@ -25,8 +25,20 @@ function stylesheet({ opacity, transparent_panel }) {
 }
 
 function rendererKey({ kind, url, config }) {
-  const { entity, quality, animations, parallax, scenery, video_cache } = config;
-  const options = kind === 'cielo' ? [entity, quality, animations, parallax, scenery]
+  const {
+    entity,
+    quality,
+    animations,
+    parallax,
+    scenery,
+    rain_intensity,
+    snow_intensity,
+    hail_intensity,
+    max_fps,
+    video_cache
+  } = config;
+  const options = kind === 'cielo'
+    ? [entity, quality, animations, parallax, scenery, rain_intensity, snow_intensity, hail_intensity, max_fps]
     : kind === 'video' ? [video_cache] : [];
   return JSON.stringify([kind, url, ...options]);
 }

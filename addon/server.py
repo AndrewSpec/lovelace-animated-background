@@ -14,10 +14,13 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import settings
 
 APP = Path(os.environ.get("AB_APP_DIR", Path(__file__).resolve().parent))
 ASSETS = APP / "assets"
@@ -25,8 +28,13 @@ CONFIG = Path(os.environ.get("AB_CONFIG_DIR", "/homeassistant"))
 OPTIONS_FILE = Path(os.environ.get("AB_OPTIONS_FILE", "/data/options.json"))
 API_BASE = os.environ.get("AB_API_BASE", "http://supervisor/core/api").rstrip("/")
 TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
+WS_URL = os.environ.get("AB_WS_URL", "ws://supervisor/core/websocket")
+BACKUP_DIR = Path(os.environ.get("AB_BACKUP_DIR", "/data/backups"))
 PORT = int(os.environ.get("AB_PORT", "8099"))
+HOST = os.environ.get("AB_HOST", "0.0.0.0")
 AUTOMATION_ID = "animated_background_refresh_videos"
+WEB = APP / "web"
+MAX_SETTINGS_BODY = 2 * 1024 * 1024
 
 DEFAULTS = {
     "auto_setup": True,
@@ -247,45 +255,8 @@ def status() -> dict:
         }
 
 
-PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Animated Background Extended</title>
-<style>
-:root{color-scheme:dark}body{margin:0;background:#111318;color:#e8eaf0;font:15px/1.5 system-ui,sans-serif}
-main{max-width:760px;margin:0 auto;padding:32px 20px 64px}h1{font-size:26px;margin:0 0 6px}
-p.lead{color:#aab1c2;margin:0 0 24px}.card{background:#1b1e26;border:1px solid #2b3040;border-radius:14px;padding:18px;margin:16px 0}
-button{background:#2f6fed;color:#fff;border:0;border-radius:9px;padding:10px 16px;font-weight:600;margin:4px 8px 4px 0;cursor:pointer}
-button.secondary{background:#2b3040}button:disabled{opacity:.45;cursor:wait}
-pre{background:#0d0f14;border:1px solid #252a36;border-radius:10px;padding:14px;max-height:340px;overflow:auto;font-size:12px;white-space:pre-wrap}
-.badge{display:inline-block;padding:3px 9px;border-radius:99px;background:#2b3040;font-size:12px}.ok{background:#14532d;color:#bbf7d0}.err{background:#7f1d1d;color:#fecaca}
-small{color:#8b93a7}
-</style></head><body><main>
-<h1>Animated Background Extended</h1>
-<p class="lead">Local videos, first-frame posters and the weekly refresh automation. No terminal, no long-lived token.</p>
-<div class="card"><span id="badge" class="badge">starting</span> <span id="message">Loading…</span></div>
-<div class="card">
-<button id="setup">Run setup / repair</button>
-<button id="videos" class="secondary">Download videos</button>
-<small>Idempotent: existing files and YAML entries are kept; configuration.yaml is backed up before any edit.</small>
-</div>
-<div class="card"><strong>Log</strong><pre id="log">Loading…</pre></div>
-<p><small>After setup: install the frontend from Marketplace/HACS (or enable <code>install_frontend</code>), then add the dashboard block from <code>/config/animated-background-haos/lovelace.yaml</code>.</small></p>
-</main><script>
-const $=id=>document.getElementById(id);
-async function post(path){const r=await fetch(path,{method:'POST'});if(!r.ok)alert('HTTP '+r.status);}
-$('setup').onclick=()=>post('api/setup');$('videos').onclick=()=>post('api/videos');
-async function refresh(){
-  try{
-    const s=await (await fetch('api/status')).json();
-    $('badge').textContent=s.phase;$('badge').className='badge '+(s.phase==='done'?'ok':s.phase==='error'?'err':'');
-    $('message').textContent=s.videos_running?'Downloading videos…':s.message;
-    $('log').textContent=s.log.join('\\n')||'No output yet';
-    $('setup').disabled=s.phase==='setup';$('videos').disabled=s.videos_running;
-  }catch(e){}
-}
-refresh();setInterval(refresh,2000);
-</script></body></html>"""
+def ha_client() -> settings.HaClient:
+    return settings.HaClient(WS_URL, TOKEN)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -296,35 +267,151 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
+    def send_json(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send(code, body, "application/json; charset=utf-8")
+
+    def send_settings_error(self, error: settings.SettingsError) -> None:
+        self.send_json(error.status, {"error": error.message, "code": error.code, **error.details})
+
+    def send_ha_error(self, error: settings.HaError) -> None:
+        code = error.code or "ha_error"
+        if code in ("not_admin", "unauthorized"):
+            self.send_json(403, {"error": "Administrator privileges are required for dashboard settings", "code": code})
+        elif code == "auth_invalid":
+            self.send_json(502, {"error": "Home Assistant rejected the add-on token", "code": code})
+        elif code == "not_found":
+            self.send_json(404, {"error": "Dashboard not found", "code": code})
+        else:
+            self.send_json(502, {"error": error.message, "code": code})
+
+    def read_json(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError as error:
+            raise settings.SettingsError("Invalid Content-Length", "invalid_request", 400) from error
+        if length <= 0:
+            raise settings.SettingsError("Request body is required", "invalid_request", 400)
+        if length > MAX_SETTINGS_BODY:
+            # Drain a body that is only slightly over the limit so the client
+            # receives the 413 cleanly instead of racing a reset on write.
+            if length <= MAX_SETTINGS_BODY + 65536:
+                remaining = length
+                while remaining > 0:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+            else:
+                self.close_connection = True
+            raise settings.SettingsError("Request body is too large", "too_large", 413)
+        try:
+            payload = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError) as error:
+            raise settings.SettingsError("Request body must be valid JSON", "invalid_json", 400) from error
+        if not isinstance(payload, dict):
+            raise settings.SettingsError("Request body must be a JSON object", "invalid_request", 400)
+        return payload
+
     def do_GET(self) -> None:
-        if self.path == "/api/status":
-            self.send(200, json.dumps(status()).encode(), "application/json")
-        elif self.path == "/api/log":
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        if path == "/api/status":
+            self.send_json(200, status())
+        elif path == "/api/log":
             with LOCK:
                 body = "\n".join(LOG).encode()
             self.send(200, body, "text/plain; charset=utf-8")
+        elif path == "/api/settings/dashboards":
+            try:
+                with ha_client() as client:
+                    dashboards = settings.list_dashboards(client)
+                self.send_json(200, {"dashboards": dashboards})
+            except settings.SettingsError as error:
+                self.send_settings_error(error)
+            except settings.HaError as error:
+                self.send_ha_error(error)
+            except Exception as error:  # never leak tokens or tracebacks to the browser
+                log(f"Dashboard list failed: {error}")
+                self.send_json(500, {"error": "Could not list dashboards", "code": "internal_error"})
+        elif path == "/api/settings/dashboard":
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            url_path = query.get("url_path", [None])[0] or None
+            try:
+                with ha_client() as client:
+                    payload = settings.get_dashboard(client, url_path)
+                self.send_json(200, payload)
+            except settings.SettingsError as error:
+                self.send_settings_error(error)
+            except settings.HaError as error:
+                self.send_ha_error(error)
+            except Exception as error:
+                log(f"Dashboard load failed: {error}")
+                self.send_json(500, {"error": "Could not load the dashboard", "code": "internal_error"})
+        elif path in ("/", "/index.html"):
+            self.send_static("index.html", "text/html; charset=utf-8")
+        elif path == "/style.css":
+            self.send_static("style.css", "text/css; charset=utf-8")
+        elif path in ("/settings.js", "/app.js"):
+            self.send_static("settings.js", "text/javascript; charset=utf-8")
         else:
-            self.send(200, PAGE.encode(), "text/html; charset=utf-8")
+            self.send(404, b"not found", "text/plain; charset=utf-8")
+
+    def send_static(self, name: str, content_type: str) -> None:
+        try:
+            body = (WEB / name).read_bytes()
+        except OSError:
+            self.send(404, b"not found", "text/plain; charset=utf-8")
+            return
+        self.send(200, body, content_type)
 
     def do_POST(self) -> None:
-        if self.path == "/api/setup":
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/setup":
             threading.Thread(target=setup_thread, daemon=True).start()
             self.send(202, b'{"started":true}', "application/json")
-        elif self.path == "/api/videos":
+        elif path == "/api/videos":
             start_videos()
             self.send(202, b'{"started":true}', "application/json")
+        elif path == "/api/settings/dashboard":
+            try:
+                payload = self.read_json()
+                url_path = payload.get("url_path")
+                if url_path is not None and not isinstance(url_path, str):
+                    raise settings.SettingsError("url_path must be text or null")
+                if url_path == "":
+                    url_path = None
+                if "config" not in payload:
+                    raise settings.SettingsError("config is required")
+                expected_hash = payload.get("expected_hash")
+                if expected_hash is not None and not isinstance(expected_hash, str):
+                    raise settings.SettingsError("expected_hash must be text")
+                with ha_client() as client:
+                    result = settings.save_dashboard(
+                        client, url_path, payload["config"], expected_hash, BACKUP_DIR
+                    )
+                log(f"Dashboard settings saved: {url_path or 'Default dashboard'}")
+                self.send_json(200, result)
+            except settings.SettingsError as error:
+                self.send_settings_error(error)
+            except settings.HaError as error:
+                self.send_ha_error(error)
+            except Exception as error:
+                log(f"Dashboard save failed: {error}")
+                self.send_json(500, {"error": "Could not save the dashboard", "code": "internal_error"})
         else:
-            self.send(404, b"not found", "text/plain")
+            self.send(404, b"not found", "text/plain; charset=utf-8")
 
 
 def main() -> None:
     set_state("idle", "Ready")
     log(f"Configuration directory: {CONFIG}")
     log(f"API: {API_BASE}")
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
     if OPTIONS["auto_setup"] and not os.environ.get("AB_SKIP_AUTO"):
         threading.Thread(target=setup_thread, daemon=True).start()
     server.serve_forever()

@@ -16,6 +16,21 @@ differences:
   `/homeassistant`; the installer writes there, while the `shell_command` in
   `configuration.yaml` keeps the Home Assistant path `/config`.
 
+The panel also contains **Dashboard settings**. It reads and writes the
+top-level `animated_background` block of a Lovelace dashboard through the Home
+Assistant WebSocket API, reusing the Supervisor token on the server side.
+Storage-mode dashboards can be edited; YAML-mode dashboards and the
+auto-generated default dashboard are read-only and can be copied as YAML.
+Fields shown in the form are compiled into the block, while views, groups,
+user/device filters and unknown keys are preserved. For Cielo the form also
+exposes `rain_intensity`, `snow_intensity`, `hail_intensity`
+(`auto|off|light|medium|heavy`, capping weather-driven particles and shader
+layers) and `max_fps` (1–60, empty keeps the quality preset's frame rate). A timestamped backup is
+kept in `/data/backups` before each write (at most 20 per dashboard). Saving
+checks the loaded configuration hash and returns a conflict if the dashboard
+changed meanwhile; reload and merge the block before retrying. Refresh the
+dashboard after saving.
+
 The frontend is deliberately not installed by default. Marketplace/HACS owns
 that file; set `install_frontend` to `true` only when you want the add-on to
 copy the bundled `dist/animated-background.js` into
@@ -40,17 +55,32 @@ The panel is only exposed through Home Assistant ingress. The add-on does not
 accept a token from the browser and does not print `SUPERVISOR_TOKEN`. It can
 write to the Home Assistant configuration directory because that is what the
 installer does; this is why the add-on is marked `boot: manual` and is not
-started automatically after a restart.
+started automatically after a restart. **Dashboard settings** uses the token
+only in server-side requests to Home Assistant; the browser talks to the
+add-on's ingress endpoints and never receives the token.
 
 ## Local test
 
 ```bash
+mkdir -p /tmp/ab-config /tmp/ab-backups
 AB_CONFIG_DIR=/tmp/ab-config \
 AB_OPTIONS_FILE=/tmp/ab-options.json \
-AB_SKIP_AUTO=1 AB_PORT=18099 \
+AB_BACKUP_DIR=/tmp/ab-backups \
+AB_SKIP_AUTO=1 AB_HOST=127.0.0.1 AB_PORT=18099 \
 python3 addon/server.py
 ```
 
-Then open <http://127.0.0.1:18099/>. Without the Supervisor API the automation
+Then open <http://127.0.0.1:18099/>. Use `AB_HOST=127.0.0.1` for a local
+server that is reachable only from the test machine; the container default
+stays `0.0.0.0`. Without the Supervisor API the automation
 step logs an error and the rest of the installation still completes; that is
-the same fallback the command-line installer uses.
+the same fallback the command-line installer uses. **Dashboard settings** needs
+the WebSocket endpoint and a token; for a local Home Assistant point it at a
+long-lived access token in the server environment, never in the browser:
+
+```bash
+AB_WS_URL=ws://127.0.0.1:8123/api/websocket \
+SUPERVISOR_TOKEN=<long-lived-access-token> \
+AB_HOST=127.0.0.1 AB_PORT=18099 \
+python3 addon/server.py
+```

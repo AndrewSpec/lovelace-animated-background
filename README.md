@@ -128,6 +128,11 @@ review. Until it is merged, the badge adds it as a custom repository. Search for
 3. Install **Animated Background Extended Installer**, then **Start** it.
 4. Open **Animated Background** in the sidebar (the add-on panel) and press
    **Run setup / repair**.
+5. In the same panel, use **Dashboard settings** to select a dashboard, edit
+   `animated_background` and press **Save to dashboard**. Dashboards in storage
+   mode can be edited here; YAML-mode and auto-generated dashboards are
+   read-only and offer **Copy YAML block** instead. Refresh Lovelace after
+   saving.
 
 The add-on runs inside Home Assistant, so it already has the Supervisor API
 token and write access to `/config`. It copies the helper files, adds
@@ -136,14 +141,18 @@ timestamped backup, creates the weekly automation, and downloads the example
 videos. No token is pasted anywhere.
 
 The same panel can download videos again or repair the configuration later.
-How it works, options and security notes: [`docs/ADDON.md`](docs/ADDON.md).
+**Dashboard settings** preserves views, groups, filters and keys it does not
+show, backs up the dashboard before saving, and reports a conflict if the
+dashboard changed meanwhile (press **Reload** and check the block). How it
+works, options and security notes: [`docs/ADDON.md`](docs/ADDON.md).
 
 ### 3. Add the dashboard block
 
-Paste the `animated_background:` block from
-[`haos/lovelace.yaml`](haos/lovelace.yaml) at the **root** of the dashboard raw
-configuration (not inside a view) and change `entity` to the entity that selects
-the video. Reload the dashboard.
+If **Dashboard settings** saved the block for you, skip this step. For YAML-mode
+dashboards, manual installs, or if you prefer YAML, paste the
+`animated_background:` block from [`haos/lovelace.yaml`](haos/lovelace.yaml) at
+the **root** of the dashboard raw configuration (not inside a view) and change
+`entity` to the entity that selects the video. Reload the dashboard.
 
 ## Install with the terminal (legacy)
 
@@ -264,13 +273,24 @@ animated_background:
   `high` or `cinema`. On software-rendered browsers `auto` falls back to a still
   frame. With `auto`, touch tablets start at `lite` (quarter resolution, 1x DPR,
   12 shader steps, 15 fps) and the watchdog still drops to a still frame if the
-  device cannot keep up. Prefer `auto` over pinning `lite`, because a pinned
-  tier disables that fallback. On slow tablets also consider turning off
+  device cannot keep up. After startup it has a 12 s warm-up so temporary load
+  jank does not stop the animation; if it still falls back to a still frame, it
+  retries the animation after 20 s. Prefer `auto` over pinning `lite`, because
+  a pinned tier disables that fallback. On slow tablets also consider turning off
   YouTube autoplay and replacing permanently live camera tiles with snapshots;
   several simultaneous video decoders are usually the heavier load.
 - `animations: false` renders a still sky; `parallax: false` disables pointer
   parallax.
 - `scenery`: `mountains`, `hills` or `none`.
+- `rain_intensity`, `snow_intensity`, `hail_intensity`: `auto` (default,
+  follows the weather), `off`, `light`, `medium` or `heavy`. A level caps the
+  weather-driven amount and reduces the number of particle layers the shader
+  evaluates (rain and snow: off 0, light 1, medium 2, heavy 3 layers; hail is
+  capped at 2 layers). On a slow tablet, `light` or `off` for rain is the
+  cheapest way to cut precipitation work without pinning `quality`.
+- `max_fps`: caps the frame rate of the selected quality tier (1–60). Omit it
+  to use the tier default (for example 15 fps for `lite`). Lower is cheaper but
+  less smooth.
 - Video-only keys (`default_url`, `state_url`, `video_cache`,
   `refresh_interval`) are ignored in this mode. The existing
   `transparent_panel`, `opacity`, view/group/user/device filters still apply.
@@ -389,6 +409,8 @@ haos/configuration-snippet.yaml      shell_command entry
 haos/tests/                          installer tests
 addon/                               installer add-on (ingress panel)
 addon/server.py                      add-on UI and setup runner
+addon/settings.py                    dashboard settings client (WebSocket API)
+addon/web/                           dashboard settings frontend
 repository.yaml                      Home Assistant add-on repository
 tests/                               frontend tests (node --test)
 install.sh                           one-line downloader

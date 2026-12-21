@@ -4,6 +4,38 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project uses its
 own `1.x` versions and does not renumber the original date-tagged releases.
 
+## [Unreleased]
+
+### Added
+
+- Cielo rendering controls: `rain_intensity`, `snow_intensity` and
+  `hail_intensity` (`auto|off|light|medium|heavy`) cap the weather-driven
+  precipitation and skip shader particle layers; `max_fps` caps the frame rate
+  of the selected quality tier. The add-on Dashboard settings form exposes all
+  four fields.
+
+### Fixed
+
+- Cielo's `quality: auto` watchdog now ignores the first 12 s of startup jank
+  and retries animation 20 s after a still-frame fallback, so a tablet no longer
+  stays stuck on a still frame after a slow initial load. Software-rendered
+  browsers and explicit quality tiers keep their previous behaviour.
+
+## [1.7.0] - 2026-12-20
+
+Add-on release; the frontend stays at 2.0.0-beta.1.
+
+### Added
+
+- **Dashboard settings** in the installer add-on: edit the top-level
+  `animated_background` block for a storage-mode dashboard through the Home
+  Assistant WebSocket API, using the add-on's Supervisor token. The form
+  covers video and Cielo options, state mappings and video cache; unknown
+  keys, views, groups and user/device filters are preserved.
+- Dashboard picker, YAML preview/copy, conflict detection with reload and
+  pre-save backups in `/data/backups` (last 20 per dashboard). YAML-mode and
+  auto-generated default dashboards are read-only.
+
 ## [2.0.0-beta.1] - 2026-12-20
 
 - Replace the dashboard integration with event-driven discovery, a pure scene

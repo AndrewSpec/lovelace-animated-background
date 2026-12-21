@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Animated Background Extended</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">Home Assistant add-on</p>
+      <h1>Animated Background Extended</h1>
+      <p class="lead">Install local videos, refresh them on a schedule, and edit the dashboard background settings without touching YAML by hand.</p>
+    </div>
+    <span id="badge" class="badge">starting</span>
+  </header>
+
+  <section class="card" aria-labelledby="install-title">
+    <div class="section-head">
+      <div>
+        <h2 id="install-title">Installation</h2>
+        <p id="message" class="hint">Loading…</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="setup" type="button">Run setup / repair</button>
+      <button id="videos" type="button" class="secondary">Download videos</button>
+      <span id="action-status" class="status" role="status"></span>
+    </div>
+    <p class="hint">Idempotent: existing files and YAML entries are kept; <code>configuration.yaml</code> is backed up before any edit.</p>
+    <details class="log-box">
+      <summary>Installer log</summary>
+      <pre id="log">Loading…</pre>
+    </details>
+  </section>
+
+  <section class="card" aria-labelledby="settings-title">
+    <div class="section-head">
+      <div>
+        <h2 id="settings-title">Dashboard settings</h2>
+        <p class="hint">Edit the top-level <code>animated_background</code> block. Views, groups, user/device filters and keys not shown here are preserved.</p>
+      </div>
+      <button id="reload" type="button" class="secondary">Reload</button>
+    </div>
+
+    <div class="dashboard-picker">
+      <label for="dashboard">Dashboard</label>
+      <select id="dashboard" disabled>
+        <option value="">Loading dashboards…</option>
+      </select>
+      <span id="dashboard-meta" class="meta"></span>
+    </div>
+
+    <div id="notice" class="notice" hidden></div>
+    <div id="form-error" class="notice error" hidden></div>
+
+    <form id="settings-form" autocomplete="off">
+      <fieldset id="general-fields">
+        <legend>General</legend>
+        <div class="field-grid">
+          <label class="field span-2">
+            <span>Weather / entity</span>
+            <input id="entity" type="text" placeholder="weather.home" spellcheck="false">
+            <small>Video mode uses the entity state in <code>state_url</code>. Cielo needs a <code>weather.*</code> entity.</small>
+          </label>
+          <label class="field">
+            <span>Renderer</span>
+            <select id="renderer">
+              <option value="video">Video / image</option>
+              <option value="cielo">Cielo animated sky</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Background opacity (%)</span>
+            <input id="opacity" type="number" min="0" max="100" step="1">
+            <small>Content opacity; 99 keeps cards fully opaque.</small>
+          </label>
+          <label class="check">
+            <input id="enabled" type="checkbox">
+            <span>Background enabled on this dashboard</span>
+          </label>
+          <label class="check">
+            <input id="transparent_panel" type="checkbox">
+            <span>Transparent header and toolbar</span>
+          </label>
+          <label class="check">
+            <input id="refresh_on_update" type="checkbox">
+            <span>Reload the video when the entity changes</span>
+          </label>
+          <label class="field">
+            <span>Overlay colour (CSS)</span>
+            <input id="background" type="text" placeholder="rgba(0, 0, 0, 0.3)" spellcheck="false">
+            <small>Colour drawn over the background; leave empty for transparent.</small>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset id="video-panel">
+        <legend>Video / image</legend>
+        <div class="field-grid">
+          <label class="field span-2">
+            <span>Default URL</span>
+            <input id="default_url" type="text" placeholder="/local/animated-background/&lt;id&gt;.hd.mp4" spellcheck="false">
+            <small>Used when the entity state has no entry in the state mapping.</small>
+          </label>
+          <label class="field">
+            <span>Refresh interval (minutes)</span>
+            <input id="refresh_interval" type="number" min="0" step="1" placeholder="Leave empty to disable">
+          </label>
+        </div>
+
+        <div class="state-head">
+          <div>
+            <h3>State mapping</h3>
+            <p class="hint">One state per row. Put one URL per line; multiple URLs rotate daily.</p>
+          </div>
+          <button id="add-state" type="button" class="secondary small-button">Add state</button>
+        </div>
+        <div id="state-rows" class="state-rows"></div>
+
+        <h3>Video cache</h3>
+        <div class="field-grid">
+          <label class="check">
+            <input id="cache_enabled" type="checkbox">
+            <span>Cache videos in the browser</span>
+          </label>
+          <label class="field">
+            <span>Refresh after (hours)</span>
+            <input id="cache_hours" type="number" min="1" step="1">
+          </label>
+          <label class="field">
+            <span>Maximum cached entries</span>
+            <input id="cache_entries" type="number" min="1" step="1">
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset id="cielo-panel">
+        <legend>Cielo animated sky</legend>
+        <div class="field-grid">
+          <label class="field">
+            <span>Quality</span>
+            <select id="quality">
+              <option value="auto">Automatic</option>
+              <option value="lite">Lite (tablets / low power)</option>
+              <option value="low">Low (battery saver)</option>
+              <option value="medium">Medium (balanced)</option>
+              <option value="high">High</option>
+              <option value="cinema">Cinema (powerful devices)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Scenery</span>
+            <select id="scenery">
+              <option value="mountains">Mountains</option>
+              <option value="hills">Hills</option>
+              <option value="none">Open horizon</option>
+            </select>
+          </label>
+          <label class="check">
+            <input id="animations" type="checkbox">
+            <span>Animate the sky</span>
+          </label>
+          <label class="check">
+            <input id="parallax" type="checkbox">
+            <span>Pointer parallax</span>
+          </label>
+          <label class="field">
+            <span>Rain intensity</span>
+            <select id="rain_intensity">
+              <option value="auto">Automatic (from weather)</option>
+              <option value="off">Off</option>
+              <option value="light">Light</option>
+              <option value="medium">Medium</option>
+              <option value="heavy">Heavy</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Snow intensity</span>
+            <select id="snow_intensity">
+              <option value="auto">Automatic (from weather)</option>
+              <option value="off">Off</option>
+              <option value="light">Light</option>
+              <option value="medium">Medium</option>
+              <option value="heavy">Heavy</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Hail intensity</span>
+            <select id="hail_intensity">
+              <option value="auto">Automatic (from weather)</option>
+              <option value="off">Off</option>
+              <option value="light">Light</option>
+              <option value="medium">Medium</option>
+              <option value="heavy">Heavy</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Max FPS</span>
+            <input id="max_fps" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="Quality default">
+          </label>
+        </div>
+        <p class="hint">Intensity levels cap the weather-driven effect: lower levels draw fewer particle layers. <code>Off</code> removes that effect entirely. Max FPS caps the quality preset's frame rate (leave empty to use the preset).</p>
+        <p class="hint">Cielo ignores <code>default_url</code>, <code>state_url</code>, <code>video_cache</code> and <code>refresh_interval</code>. Existing values are kept if you switch back.</p>
+      </fieldset>
+    </form>
+
+    <div class="actions save-actions">
+      <button id="save" type="button">Save to dashboard</button>
+      <button id="copy" type="button" class="secondary">Copy YAML block</button>
+      <span id="save-status" class="status" role="status"></span>
+    </div>
+    <p class="hint">Saving creates a JSON backup of the full dashboard configuration before writing. If the dashboard changed in another tab, reload before saving.</p>
+
+    <details class="yaml-box">
+      <summary>YAML block for this dashboard</summary>
+      <pre id="yaml-preview"></pre>
+    </details>
+  </section>
+
+  <p class="footer-note"><small>After saving, refresh the Lovelace dashboard to apply the new settings. YAML dashboards and the auto-generated default dashboard are read-only here; copy the YAML block and edit the dashboard file directly.</small></p>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>

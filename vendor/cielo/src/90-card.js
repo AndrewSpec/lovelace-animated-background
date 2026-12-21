@@ -297,6 +297,20 @@ const TEMPLATE = `
 const SCENERY = { none: 0, mountains: 1, hills: 2 };
 const IDLE_RESET_MS = 45000;
 
+// Local adaptation (Animated Background): precipitation intensity levels.
+// "auto" keeps the upstream weather-driven amount and all shader layers.
+// Other levels cap the weather-driven amount and reduce the layers evaluated.
+const PRECIP_LEVELS = {
+  off: { amount: 0, layers: 0 },
+  light: { amount: 0.35, layers: 1 },
+  medium: { amount: 0.65, layers: 2 },
+  heavy: { amount: 1, layers: 3 },
+};
+const PRECIP_EFFECTS = ["rain", "snow", "hail"];
+const PRECIP_DEFAULT_LAYERS = { rain: 3, snow: 3, hail: 2 };
+const PERF_WARMUP_MS = 12000;
+const PERF_RETRY_MS = 20000;
+
 // Shared LRU pool of cards currently holding a live WebGL context. Keeps total active
 // contexts safely below mobile browser limits (8 on Chrome Android, 16 on desktop).
 const ACTIVE_GL = new Set();
@@ -367,6 +381,7 @@ class CieloWeatherCard extends HTMLElement {
     this._view = { w: 0, h: 0, hfov: 2, hMin: -0.4, hMax: 0.7, front: -0.1 };
     this._ground = 52;
     this._perf = { ema: 0, slowFor: 0 };
+    this._runFor = 0;
     this._onVisibility = () => this._startLoop();
     this._tick = this._tick.bind(this);
   }
@@ -574,8 +589,7 @@ class CieloWeatherCard extends HTMLElement {
     this._els.metrics.hidden = !c.show_metrics;
     this._els.hourly.hidden = !c.show_hourly;
     this._els.daily.hidden = !c.show_daily;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    this._still = c.animations === false || reduce || this._perfStill === true;
+    this._still = this._motionStill() || this._perfStill === true;
     if (this._renderer && this._qualityName() === "cinema" && !this._renderer.gl2 && !this._renderer.software) {
       // Canvas elements cannot switch from WebGL 1 to WebGL 2 in place; replace the canvas to upgrade.
       this._releaseRenderer();
@@ -1513,12 +1527,32 @@ class CieloWeatherCard extends HTMLElement {
     const memory = navigator.deviceMemory || 8;
     this._autoQuality = cores <= 4 || memory <= 2 ? "low" : "medium";
   }
-  _goStill() {
+  _motionStill() {
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    return this._config?.animations === false || !!mq?.matches;
+  }
+  _goStill(recover = false) {
     this._perfStill = true;
     this._still = true;
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = 0;
+    clearTimeout(this._perfRetryTimer);
+    this._perfRetryTimer = null;
+    if (recover) {
+      this._perfRetryTimer = setTimeout(() => {
+        this._perfRetryTimer = null;
+        this._recoverPerf();
+      }, PERF_RETRY_MS);
+    }
     this._requestStill();
+  }
+  _recoverPerf() {
+    this._perfStill = false;
+    this._perf = { ema: 0, slowFor: 0 };
+    this._runFor = 0;
+    this._still = this._motionStill();
+    this._requestStill();
+    this._startLoop();
   }
   _qualityName() {
     const q = this._config?.quality;
@@ -1673,8 +1707,34 @@ class CieloWeatherCard extends HTMLElement {
     this._renderer?.resize(w, h);
     if (changed && this._skyInput) {
       this._skyInput.hfov = hfov;
-      this._skyTarget = buildSkyTarget(this._skyInput);
+      this._skyTarget = this._capPrecipitation(buildSkyTarget(this._skyInput));
     }
+  }
+
+  _precipLevel(key) {
+    const level = this._config?.[`${key}_intensity`];
+    return typeof level === "string" && Object.prototype.hasOwnProperty.call(PRECIP_LEVELS, level)
+      ? PRECIP_LEVELS[level]
+      : null;
+  }
+
+  _capPrecipitation(target) {
+    for (const key of PRECIP_EFFECTS) {
+      const level = this._precipLevel(key);
+      if (level) target[key] = Math.min(target[key], level.amount);
+    }
+    return target;
+  }
+
+  _precipLayers(key) {
+    const level = this._precipLevel(key);
+    return level ? Math.min(level.layers, PRECIP_DEFAULT_LAYERS[key]) : PRECIP_DEFAULT_LAYERS[key];
+  }
+
+  _maxFps() {
+    const q = QUALITY[this._renderer?.quality] || QUALITY.medium;
+    const limit = Number(this._config?.max_fps);
+    return Number.isFinite(limit) && limit > 0 ? Math.min(q.fps, limit) : q.fps;
   }
 
   _setSkyTarget(f) {
@@ -1695,7 +1755,7 @@ class CieloWeatherCard extends HTMLElement {
       tempC: toCelsius(v.temp, m.units.temp),
     };
     this._skyInput = input;
-    this._skyTarget = buildSkyTarget(input);
+    this._skyTarget = this._capPrecipitation(buildSkyTarget(input));
     this._targetStamp = performance.now();
     this._paintFallback();
     this._requestStill();
@@ -1718,6 +1778,7 @@ class CieloWeatherCard extends HTMLElement {
   _startLoop() {
     if (this._raf || !this._shouldRun()) return;
     this._lastTs = 0;
+    this._runFor = 0;
     this._raf = requestAnimationFrame(this._tick);
   }
 
@@ -1725,8 +1786,7 @@ class CieloWeatherCard extends HTMLElement {
     this._raf = 0;
     if (!this._shouldRun()) return;
     this._raf = requestAnimationFrame(this._tick);
-    const q = QUALITY[this._renderer.quality] || QUALITY.medium;
-    const minDt = 1000 / q.fps;
+    const minDt = 1000 / this._maxFps();
     if (!this._lastTs) this._lastTs = ts - minDt;
     const elapsed = ts - this._lastTs;
     if (elapsed < minDt - 2) return;
@@ -1740,6 +1800,8 @@ class CieloWeatherCard extends HTMLElement {
   _watchPerf(elapsed, minDt) {
     const cinema = this._renderer.quality === "cinema";
     if (this._config.quality && this._config.quality !== "auto" && !cinema) return;
+    this._runFor = (this._runFor || 0) + elapsed;
+    if (this._runFor < PERF_WARMUP_MS) return;
     const p = this._perf;
     p.ema = p.ema ? p.ema * 0.92 + elapsed * 0.08 : elapsed;
     if (p.ema > minDt * 1.7 && elapsed < 500) p.slowFor += elapsed;
@@ -1755,7 +1817,7 @@ class CieloWeatherCard extends HTMLElement {
       }
       const next = { high: "medium", medium: "low", low: "lite" }[this._qualityName()];
       if (!next) {
-        this._goStill();
+        this._goStill(true);
         return;
       }
       this._autoQuality = next;
@@ -1808,6 +1870,9 @@ class CieloWeatherCard extends HTMLElement {
       front: v.front,
       par: this._par,
       scenery: SCENERY[this._config.scenery] ?? 1,
+      rainLayers: this._precipLayers("rain"),
+      snowLayers: this._precipLayers("snow"),
+      hailLayers: this._precipLayers("hail"),
       snap,
     });
   }

@@ -129,6 +129,11 @@ do katalogu wystarczy wpisać **Animated Background Extended**.
 3. Zainstaluj **Animated Background Extended Installer** i kliknij **Start**.
 4. Otwórz **Animated Background** w menu bocznym (panel dodatku) i naciśnij
    **Run setup / repair**.
+5. W tym samym panelu użyj sekcji **Dashboard settings**: wybierz dashboard,
+   edytuj `animated_background` i naciśnij **Save to dashboard**. Dashboardy w
+   trybie storage możesz edytować tutaj; dashboardy w trybie YAML oraz
+   wygenerowany automatycznie dashboard domyślny są tylko do odczytu i mają
+   zamiast tego przycisk **Copy YAML block**. Po zapisie odśwież Lovelace.
 
 Dodatek działa wewnątrz Home Assistant, więc ma już token API Supervisora i
 prawo zapisu do `/config`. Kopiuje pliki pomocnicze, dopisuje
@@ -137,14 +142,18 @@ z datą), tworzy cotygodniową automatyzację i pobiera przykładowe filmy. Toke
 jest nigdzie wklejany.
 
 Ten sam panel może później ponownie pobrać filmy albo naprawić konfigurację.
-Jak to działa, opcje i uwagi o bezpieczeństwie: [`docs/ADDON.md`](docs/ADDON.md).
+**Dashboard settings** zachowuje widoki, grupy, filtry i klucze, których nie
+pokazuje, tworzy kopię dashboardu przed zapisem i zgłasza konflikt, jeśli
+dashboard zmienił się w międzyczasie (naciśnij **Reload** i sprawdź blok). Jak
+to działa, opcje i uwagi o bezpieczeństwie: [`docs/ADDON.md`](docs/ADDON.md).
 
 ### 3. Dodaj blok dashboardu
 
-Wklej blok `animated_background:` z
-[`haos/lovelace.yaml`](haos/lovelace.yaml) na **głównym poziomie** surowej
-konfiguracji dashboardu (nie wewnątrz widoku) i zmień `entity` na encję, która
-wybiera film. Odśwież dashboard.
+Jeśli **Dashboard settings** zapisał blok za Ciebie, pomiń ten krok. Dla
+dashboardów w trybie YAML, instalacji ręcznych albo jeśli wolisz YAML, wklej blok
+`animated_background:` z [`haos/lovelace.yaml`](haos/lovelace.yaml) na
+**głównym poziomie** surowej konfiguracji dashboardu (nie wewnątrz widoku) i
+zmień `entity` na encję, która wybiera film. Odśwież dashboard.
 
 ## Instalacja przez terminal (starsza metoda)
 
@@ -261,14 +270,27 @@ animated_background:
   `medium`, `high` lub `cinema`. W przeglądarce z renderowaniem software `auto`
   przechodzi w nieruchomą klatkę. Z `auto` tablety dotykowe zaczynają od `lite`
   (ćwierć rozdzielczości, DPR 1x, 12 kroków shadera, 15 fps), a watchdog nadal
-  może zejść do nieruchomej klatki, gdy urządzenie nie wyrabia. Lepiej zostawić
-  `auto` niż wpinać `lite` na stałe, bo wybrana jakość wyłącza ten mechanizm.
+  może zejść do nieruchomej klatki, gdy urządzenie nie wyrabia. Po starcie ma
+  12 s okresu rozbiegu, żeby chwilowe zacięcia ładowania nie zatrzymały
+  animacji; jeśli mimo to przejdzie w nieruchomą klatkę, po 20 s ponawia
+  animację. Lepiej zostawić `auto` niż wpinać `lite` na stałe, bo wybrana
+  jakość wyłącza ten mechanizm.
   Na słabym tablecie warto też wyłączyć autoodtwarzanie YouTube i zamienić
   stale działające kafle kamer na migawki — kilka równoczesnych dekoderów
   wideo zwykle obciąża urządzenie bardziej niż samo tło.
 - `animations: false` rysuje nieruchome niebo; `parallax: false` wyłącza
   parallax za kursorem.
 - `scenery`: `mountains`, `hills` lub `none`.
+- `rain_intensity`, `snow_intensity`, `hail_intensity`: `auto` (domyślnie,
+  zgodnie z pogodą), `off`, `light`, `medium` lub `heavy`. Poziom ogranicza
+  intensywność wynikającą z pogody i zmniejsza liczbę warstw cząstek
+  rysowanych przez shader (deszcz i śnieg: off 0, light 1, medium 2, heavy 3
+  warstwy; grad maksymalnie 2 warstwy). Na wolnym tablecie `light` lub `off`
+  dla deszczu to najtańszy sposób odciążenia rysowania bez wpisywania na
+  stałe `quality`.
+- `max_fps`: ogranicza liczbę klatek wybranego poziomu `quality` (1–60). Brak
+  wartości oznacza limit presetu (np. 15 fps dla `lite`). Niższa wartość mniej
+  obciąża urządzenie, ale wygląda mniej płynnie.
 - Klucze wideo (`default_url`, `state_url`, `video_cache`, `refresh_interval`)
   są w tym trybie ignorowane. `transparent_panel`, `opacity` oraz filtry
   widoków/grup/użytkowników/urządzeń nadal działają.
@@ -379,6 +401,8 @@ haos/configuration-snippet.yaml      wpis shell_command
 haos/tests/                          testy instalatora
 addon/                               dodatek-instalator (panel ingress)
 addon/server.py                      UI dodatku i uruchamianie setupu
+addon/settings.py                    klient ustawień dashboardu (WebSocket API)
+addon/web/                           frontend ustawień dashboardu
 repository.yaml                      repozytorium dodatków Home Assistant
 tests/                               testy frontendu (node --test)
 install.sh                           jednolinijkowy downloader

@@ -28,3 +28,216 @@ class AddonServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import copy
+import http.client
+import json
+import tempfile
+import threading
+from http.server import ThreadingHTTPServer
+
+import settings
+
+
+class _FakeClient:
+    def __init__(self):
+        self.dashboards = [{"url_path": "home", "title": "Home", "mode": "storage"}]
+        self.configs = {"home": {"title": "Home", "views": [{"title": "Home"}], "animated_background": {"entity": "weather.old"}}}
+        self.error = None
+        self.calls = []
+        self.saves = []
+
+    def call(self, message_type, **payload):
+        self.calls.append((message_type, payload))
+        if self.error is not None:
+            raise self.error
+        if message_type == "lovelace/dashboards/list":
+            return copy.deepcopy(self.dashboards)
+        url_path = payload.get("url_path")
+        if message_type == "lovelace/config":
+            if url_path not in self.configs:
+                raise settings.HaError("Config not found", "config_not_found")
+            return copy.deepcopy(self.configs[url_path])
+        if message_type == "lovelace/config/save":
+            self.saves.append((url_path, copy.deepcopy(payload["config"])))
+            self.configs[url_path] = copy.deepcopy(payload["config"])
+            return None
+        raise AssertionError(message_type)
+
+
+class _FakeContext:
+    def __init__(self, client):
+        self.client = client
+
+    def __enter__(self):
+        return self.client
+
+    def __exit__(self, *args):
+        return False
+
+
+class SettingsEndpointTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=2)
+
+    def setUp(self):
+        self.fake = _FakeClient()
+        self.tmp = tempfile.TemporaryDirectory()
+        self._orig_ha_client = server.ha_client
+        self._orig_backup_dir = server.BACKUP_DIR
+        server.ha_client = lambda: _FakeContext(self.fake)
+        server.BACKUP_DIR = Path(self.tmp.name)
+
+    def tearDown(self):
+        server.ha_client = self._orig_ha_client
+        server.BACKUP_DIR = self._orig_backup_dir
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        payload = body
+        if isinstance(body, dict):
+            payload = json.dumps(body).encode("utf-8")
+            headers = {"Content-Type": "application/json", **(headers or {})}
+        connection.request(method, path, body=payload, headers=headers or {})
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response.status, response.getheader("Content-Type"), data
+
+    def json_request(self, method, path, body=None):
+        status, content_type, data = self.request(method, path, body)
+        self.assertTrue(content_type.startswith("application/json"), content_type)
+        return status, json.loads(data)
+
+    def test_index_and_settings_javascript_are_served(self):
+        status, content_type, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", content_type)
+        self.assertIn(b"Dashboard settings", body)
+        self.assertIn(b"settings.js", body)
+
+        status, content_type, body = self.request("GET", "/settings.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", content_type)
+        self.assertIn(b"loadDashboards", body)
+
+        status, content_type, body = self.request("GET", "/style.css")
+        self.assertEqual(status, 200)
+        self.assertIn("text/css", content_type)
+        self.assertIn(b".hero", body)
+
+    def test_unknown_static_path_is_404(self):
+        status, _, body = self.request("GET", "/../server.py")
+        self.assertEqual(status, 404)
+        self.assertEqual(body, b"not found")
+
+    def test_list_and_get_dashboard_endpoints(self):
+        status, payload = self.json_request("GET", "/api/settings/dashboards")
+        self.assertEqual(status, 200)
+        home = next(item for item in payload["dashboards"] if item["url_path"] == "home")
+        self.assertEqual(home["editable"], True)
+
+        status, payload = self.json_request("GET", "/api/settings/dashboard?url_path=home")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["editable"])
+        self.assertEqual(payload["config"], {"entity": "weather.old"})
+        self.assertTrue(payload["hash"])
+
+    def test_post_saves_dashboard_and_returns_new_hash(self):
+        _, loaded = self.json_request("GET", "/api/settings/dashboard?url_path=home")
+        status, saved = self.json_request("POST", "/api/settings/dashboard", {
+            "url_path": "home",
+            "config": {"renderer": "cielo", "entity": "weather.home"},
+            "expected_hash": loaded["hash"],
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(saved["saved"])
+        self.assertNotEqual(saved["hash"], loaded["hash"])
+        self.assertEqual(len(self.fake.saves), 1)
+        saved_path, saved_config = self.fake.saves[0]
+        self.assertEqual(saved_path, "home")
+        self.assertEqual(saved_config["title"], "Home")
+        self.assertEqual(saved_config["views"], [{"title": "Home"}])
+        self.assertEqual(saved_config["animated_background"], {"renderer": "cielo", "entity": "weather.home"})
+        self.assertEqual(len(list(Path(self.tmp.name).glob("*.json"))), 1)
+
+        status, loaded_again = self.json_request("GET", "/api/settings/dashboard?url_path=home")
+        self.assertEqual(status, 200)
+        self.assertEqual(loaded_again["hash"], saved["hash"])
+
+    def test_post_conflict_is_409(self):
+        status, payload = self.json_request("POST", "/api/settings/dashboard", {
+            "url_path": "home",
+            "config": {"renderer": "cielo"},
+            "expected_hash": "stale",
+        })
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["code"], "conflict")
+        self.assertEqual(self.fake.saves, [])
+
+    def test_post_read_only_is_409(self):
+        self.fake.dashboards = [{"url_path": "yaml", "title": "YAML", "mode": "yaml"}]
+        self.fake.configs["yaml"] = {"animated_background": {}}
+        status, payload = self.json_request("POST", "/api/settings/dashboard", {
+            "url_path": "yaml",
+            "config": {},
+        })
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["code"], "read_only")
+        self.assertEqual(self.fake.saves, [])
+
+    def test_post_invalid_json_and_oversized_body(self):
+        status, _, data = self.request("POST", "/api/settings/dashboard", b"{bad", {"Content-Type": "application/json"})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data)["code"], "invalid_json")
+
+        oversized = json.dumps({"config": "x" * (server.MAX_SETTINGS_BODY + 1)}).encode()
+        status, _, data = self.request("POST", "/api/settings/dashboard", oversized, {"Content-Type": "application/json"})
+        self.assertEqual(status, 413)
+        self.assertEqual(json.loads(data)["code"], "too_large")
+        self.assertEqual(self.fake.saves, [])
+
+    def test_ha_errors_map_to_http_statuses(self):
+        self.fake.error = settings.HaError("Not admin", "not_admin")
+        status, payload = self.json_request("GET", "/api/settings/dashboards")
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["code"], "not_admin")
+
+        self.fake.error = settings.HaError("Bad token", "auth_invalid")
+        status, payload = self.json_request("GET", "/api/settings/dashboard?url_path=home")
+        self.assertEqual(status, 502)
+        self.assertEqual(payload["code"], "auth_invalid")
+
+        self.fake.error = settings.HaError("Missing", "not_found")
+        status, payload = self.json_request("GET", "/api/settings/dashboard?url_path=nope")
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["code"], "not_found")
+
+    def test_default_dashboard_request_and_save_omit_url_path(self):
+        self.fake.configs[None] = {"title": "Default", "animated_background": {}}
+        status, loaded = self.json_request("GET", "/api/settings/dashboard")
+        self.assertEqual(status, 200)
+        self.assertTrue(loaded["editable"])
+        self.assertNotIn("url_path", [c[1].get("url_path") for c in self.fake.calls if c[0] == "lovelace/config"])
+
+        status, saved = self.json_request("POST", "/api/settings/dashboard", {
+            "url_path": None,
+            "config": {"renderer": "video"},
+            "expected_hash": loaded["hash"],
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(saved["saved"])
+        save_payload = [c[1] for c in self.fake.calls if c[0] == "lovelace/config/save"][0]
+        self.assertNotIn("url_path", save_payload)

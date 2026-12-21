@@ -120,6 +120,8 @@ class CieloSkyBackground extends CieloWeatherCard {
     this.remove();
     this._detach();
     clearTimeout(this._disposeTimer);
+    clearTimeout(this._perfRetryTimer);
+    this._perfRetryTimer = null;
     this._releaseRenderer();
   }
 }

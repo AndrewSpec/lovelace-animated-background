@@ -111,11 +111,21 @@ test('Cielo receives hass updates, ignores media refresh, remounts on renderer o
   t.mock.timers.tick(120000);
   assert.equal(mounts.length, 1);
   assert.equal(mounts[0].update.mock.calls[0].arguments[0], hass);
-  for (const [key, value] of Object.entries({ entity: 'weather.b', quality: 'high', animations: false, parallax: true, scenery: 'sea' })) {
+  for (const [key, value] of Object.entries({
+    entity: 'weather.b',
+    quality: 'high',
+    animations: false,
+    parallax: true,
+    scenery: 'sea',
+    rain_intensity: 'light',
+    snow_intensity: 'off',
+    hail_intensity: 'medium',
+    max_fps: 12,
+  })) {
     config[key] = value;
     reconcile(sky, target, hass);
   }
-  assert.equal(mounts.length, 6);
+  assert.equal(mounts.length, 10);
 });
 
 for (const kind of ['video', 'image']) {

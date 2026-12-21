@@ -360,6 +360,9 @@ class SkyRenderer {
     f1("uHMin", v.hMin);
     f1("uHMax", v.hMax);
     f1("uFront", v.front);
+    f1("uRainLayers", v.rainLayers === undefined ? 3 : v.rainLayers);
+    f1("uSnowLayers", v.snowLayers === undefined ? 3 : v.snowLayers);
+    f1("uHailLayers", v.hailLayers === undefined ? 2 : v.hailLayers);
     f2("uPar", v.par[0], v.par[1]);
     f1("uScenery", v.scenery);
   }

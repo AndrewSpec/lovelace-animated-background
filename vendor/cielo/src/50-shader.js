@@ -45,6 +45,9 @@ uniform float uDark;
 uniform float uRain;
 uniform float uSnow;
 uniform float uHail;
+uniform float uRainLayers;
+uniform float uSnowLayers;
+uniform float uHailLayers;
 uniform float uFog;
 uniform float uHaze;
 uniform float uExposure;
@@ -469,23 +472,23 @@ void main() {
 
   vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
   float px = 1.0 / uRes.y;
-  if (uRain > 0.01) {
-    float r = rainLayer(sp, 13.0, 2.1, uRain, px, 0.0, 1.6) * 0.6
-            + rainLayer(sp, 23.0, 2.7, uRain, px, 1.7, 1.2) * 0.42
-            + rainLayer(sp, 38.0, 3.3, uRain, px, 3.3, 1.0) * 0.3;
+  if (uRain > 0.01 && uRainLayers > 0.5) {
+    float r = rainLayer(sp, 13.0, 2.1, uRain, px, 0.0, 1.6) * 0.6;
+    if (uRainLayers > 1.5) r += rainLayer(sp, 23.0, 2.7, uRain, px, 1.7, 1.2) * 0.42;
+    if (uRainLayers > 2.5) r += rainLayer(sp, 38.0, 3.3, uRain, px, 3.3, 1.0) * 0.3;
     vec3 rc = mix(uHorizon, vec3(0.9), 0.55) * 0.8 + uAmbTop + vec3(0.6, 0.65, 0.8) * uFlash * 0.5;
     col = mix(col, rc, clamp(r, 0.0, 1.0) * 0.55);
   }
-  if (uSnow > 0.01) {
-    float s = flakeLayer(sp, 6.0, 1.6, uSnow * 0.55, px, 0.0, 3.4, 0.16)
-            + flakeLayer(sp, 10.0, 1.8, uSnow * 0.6, px, 2.1, 2.4, 0.14) * 0.8
-            + flakeLayer(sp, 16.0, 2.0, uSnow * 0.65, px, 4.7, 1.7, 0.12) * 0.6;
+  if (uSnow > 0.01 && uSnowLayers > 0.5) {
+    float s = flakeLayer(sp, 6.0, 1.6, uSnow * 0.55, px, 0.0, 3.4, 0.16);
+    if (uSnowLayers > 1.5) s += flakeLayer(sp, 10.0, 1.8, uSnow * 0.6, px, 2.1, 2.4, 0.14) * 0.8;
+    if (uSnowLayers > 2.5) s += flakeLayer(sp, 16.0, 2.0, uSnow * 0.65, px, 4.7, 1.7, 0.12) * 0.6;
     vec3 sc = clamp(uAmbTop * 2.5 + uLightCol * 0.4, vec3(0.16), vec3(1.0));
     col = mix(col, sc, clamp(s, 0.0, 1.0) * 0.9);
   }
-  if (uHail > 0.01) {
-    float g = flakeLayer(sp, 9.0, 9.0, uHail * 0.45, px, 8.0, 2.8, 0.02)
-            + flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
+  if (uHail > 0.01 && uHailLayers > 0.5) {
+    float g = flakeLayer(sp, 9.0, 9.0, uHail * 0.45, px, 8.0, 2.8, 0.02);
+    if (uHailLayers > 1.5) g += flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
     vec3 gc = clamp(uAmbTop * 2.8 + uLightCol * 0.5, vec3(0.2), vec3(1.0));
     col = mix(col, gc, clamp(g, 0.0, 1.0) * 0.85);
   }
