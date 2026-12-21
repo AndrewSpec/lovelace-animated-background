@@ -331,12 +331,26 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(profiles[0]["settings"]["future_setting"], "keep")
         self.assertEqual(profiles[1]["name"], "Galaxy")
 
+        device_config = settings.validate_config({
+            "device_profiles": [
+                {"name": "Tablet entity", "device": " binary_sensor.tablet_browser ", "settings": {}},
+                {"name": "With both", "match": "iPad", "device": "group.tablets", "settings": {}},
+            ],
+        })
+        device_profiles = device_config["device_profiles"]
+        self.assertEqual(device_profiles[0]["device"], "binary_sensor.tablet_browser")
+        self.assertNotIn("match", device_profiles[0])
+        self.assertEqual(device_profiles[1]["device"], "group.tablets")
+        self.assertEqual(device_profiles[1]["match"], "iPad")
+
     def test_device_profiles_reject_invalid_entries_and_shared_keys(self):
         bad_configs = [
             {"device_profiles": {"name": "not a list"}},
             {"device_profiles": ["not a mapping"]},
             {"device_profiles": [{"name": "", "match": "iPad", "settings": {}}]},
             {"device_profiles": [{"name": "Tablet", "match": "", "settings": {}}]},
+            {"device_profiles": [{"name": "Tablet", "device": "not an entity", "settings": {}}]},
+            {"device_profiles": [{"name": "Tablet", "device": 42, "settings": {}}]},
             {"device_profiles": [{"name": "Tablet", "match": "iPad", "settings": []}]},
             {"device_profiles": [{"name": "Tablet", "match": "iPad", "settings": {}, "extra": True}]},
             {"device_profiles": [

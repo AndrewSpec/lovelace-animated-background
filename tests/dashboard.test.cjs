@@ -184,3 +184,25 @@ test('replace panel and host, detach old receivers, reuse a returning host', asy
   assert.equal(result.target, null);
   stop();
 });
+
+test('Browser Mod entity updates trigger a fresh snapshot', async t => {
+  const { watchDashboard } = await import('../src/dashboard.mjs');
+  const { document, window, host, panel, flush, frames } = dom(t);
+  const app = host(), view = panel();
+  app.shadowRoot.replace(view);
+  document.replace(app);
+  const mod = new EventTarget();
+  mod.browserEntities = { activity: { entity_id: 'binary_sensor.tablet' } };
+  window.browser_mod = mod;
+  let result;
+  const stop = watchDashboard(value => { result = value; });
+  flush();
+  assert.deepEqual(result.browserEntities, mod.browserEntities);
+  mod.browserEntities = { activity: { entity_id: 'binary_sensor.other' } };
+  mod.dispatchEvent(new Event('browser-mod-entities-update'));
+  flush();
+  assert.equal(result.browserEntities.activity.entity_id, 'binary_sensor.other');
+  stop();
+  mod.dispatchEvent(new Event('browser-mod-entities-update'));
+  assert.equal(frames.size, 0);
+});

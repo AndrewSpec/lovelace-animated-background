@@ -21,13 +21,15 @@ function afterDefinition(name, wake) {
   window.customElements.whenDefined(name).then(() => wake.refresh?.());
 }
 
+const browserModEvents = ['browser-mod-ready', 'browser-mod-entities-update'];
+
 export function watchDashboard(emit) {
-  let frame, host, provider, panel, root, lovelace, config, shadow;
+  let frame, host, provider, panel, root, lovelace, config, shadow, browserMod;
   let dirty = true;
   const pending = new Set();
   const wake = { refresh };
   const observer = new MutationObserver(refresh);
-  const events = ['location-changed', 'popstate', 'pageshow'];
+  const events = ['location-changed', 'popstate', 'pageshow', 'browser-mod-bootstrap'];
   // Lit updates can replace config without changing any DOM nodes.
   const controller = {
     hostUpdated() {
@@ -42,6 +44,14 @@ export function watchDashboard(emit) {
   function refresh() {
     dirty = true;
     schedule();
+  }
+
+  function bindBrowserMod() {
+    const next = window.browser_mod;
+    if (next === browserMod) return;
+    for (const event of browserModEvents) browserMod?.removeEventListener?.(event, schedule);
+    browserMod = next;
+    for (const event of browserModEvents) browserMod?.addEventListener?.(event, schedule);
   }
 
   const visibility = { attributeFilter: ['hidden', 'inert'] };
@@ -103,9 +113,11 @@ export function watchDashboard(emit) {
     const target = active && shadow ? panel : null;
     lovelace = panel?.lovelace;
     config = lovelace?.config;
+    bindBrowserMod();
     emit({
       target, lovelace: target?.lovelace, hass: provider?.value ?? host?.hass ?? target?.hass,
       pathname, userAgent: window.navigator.userAgent, now: new Date(),
+      browserEntities: window.browser_mod?.browserEntities ?? null,
     });
   }
 
@@ -114,6 +126,7 @@ export function watchDashboard(emit) {
   return () => {
     wake.refresh = null;
     for (const event of events) window.removeEventListener(event, refresh);
+    for (const event of browserModEvents) browserMod?.removeEventListener?.(event, schedule);
     if (frame != null) window.cancelAnimationFrame(frame);
     observer.disconnect();
     root?.removeController(controller);

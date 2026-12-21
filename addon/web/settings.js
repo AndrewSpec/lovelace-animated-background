@@ -62,6 +62,9 @@ let weatherEntities = [];
 let weatherError = "";
 let weatherPromise = Promise.resolve();
 let weatherRequest = 0;
+let deviceOptions = { browsers: [], groups: [], error: "" };
+let devicePromise = Promise.resolve();
+let deviceRequest = 0;
 
 const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
@@ -79,6 +82,7 @@ function profilesFrom(value) {
     ...clone(item),
     name: typeof item.name === "string" ? item.name : "",
     match: typeof item.match === "string" ? item.match : "",
+    device: typeof item.device === "string" ? item.device : "",
     settings: isObject(item.settings) ? clone(item.settings) : {},
   }));
 }
@@ -94,6 +98,7 @@ function applyProfileControlState() {
   const selected = Boolean(profileForEdit());
   $("profile-name").disabled = !editable || !selected;
   $("profile-match").disabled = !editable || !selected;
+  $("profile-device").disabled = !editable || !selected;
   $("delete-profile").disabled = !editable || !selected;
   $("add-profile").disabled = !editable;
   $("default_url").disabled = !editable || selected;
@@ -101,6 +106,63 @@ function applyProfileControlState() {
   $("video-urls-panel").disabled = !editable || selected;
   $("save").disabled = !editable;
   $("profile").disabled = false;
+}
+
+function validEntityOption(item) {
+  return Boolean(item && typeof item.entity_id === "string" && item.entity_id.trim());
+}
+
+function updateDeviceHint() {
+  const hint = $("profile-device-hint");
+  if (!hint) return;
+  if (deviceOptions.error) {
+    hint.textContent = `Could not load devices from Home Assistant: ${deviceOptions.error}. The saved value is kept.`;
+  } else if (!deviceOptions.browsers.length && !deviceOptions.groups.length) {
+    hint.textContent = "No Browser Mod browsers or groups were found yet. Register a browser with Browser Mod or use the User-Agent match.";
+  } else {
+    hint.textContent = "Browser Mod browser entities match that browser; groups match when the current browser's entity is a member. Leave empty to match only by User-Agent.";
+  }
+}
+
+function renderDeviceChoices(value) {
+  const select = $("profile-device");
+  if (!select) return;
+  const current = typeof value === "string"
+    ? value
+    : select.value || (profileForEdit() ? profileForEdit().device || "" : "");
+  select.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "No entity/group target (match only by User-Agent)";
+  select.append(none);
+  const seen = new Set();
+  const append = (label, items) => {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const item of items) {
+      if (!validEntityOption(item)) continue;
+      const entityId = item.entity_id.trim();
+      if (seen.has(entityId)) continue;
+      seen.add(entityId);
+      const option = document.createElement("option");
+      option.value = entityId;
+      const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : entityId;
+      option.textContent = name === entityId ? entityId : `${name} (${entityId})`;
+      group.append(option);
+    }
+    if (group.children.length) select.append(group);
+  };
+  append("Browser Mod browsers", deviceOptions.browsers);
+  append("Groups", deviceOptions.groups);
+  if (current && !seen.has(current)) {
+    const saved = document.createElement("option");
+    saved.value = current;
+    saved.textContent = `${current} (saved, not in the current list)`;
+    select.append(saved);
+  }
+  select.value = current && [...select.options].some((option) => option.value === current) ? current : "";
+  updateDeviceHint();
+  applyProfileControlState();
 }
 
 function renderProfileControls() {
@@ -121,6 +183,7 @@ function renderProfileControls() {
   const profile = profileForEdit();
   $("profile-name").value = profile ? profile.name || "" : "";
   $("profile-match").value = profile ? profile.match || "" : "";
+  renderDeviceChoices(profile ? profile.device || "" : "");
   applyProfileControlState();
 }
 
@@ -250,6 +313,35 @@ async function loadWeatherOptions() {
   const entitySelect = $("entity");
   if (entitySelect) renderEntityOptions(entitySelect.value);
   updateEntityHint();
+}
+
+function normalizeDeviceList(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(validEntityOption).map((item) => ({
+    entity_id: item.entity_id.trim(),
+    name: typeof item.name === "string" ? item.name : "",
+  }));
+}
+
+async function loadDeviceOptions() {
+  const request = ++deviceRequest;
+  try {
+    const data = await fetchJson("api/settings/devices");
+    if (request !== deviceRequest) return;
+    deviceOptions = {
+      browsers: normalizeDeviceList(data && data.browsers),
+      groups: normalizeDeviceList(data && data.groups),
+      error: data && typeof data.error === "string" ? data.error : "",
+    };
+  } catch (error) {
+    if (request !== deviceRequest) return;
+    deviceOptions = {
+      browsers: deviceOptions.browsers,
+      groups: deviceOptions.groups,
+      error: error.message || "Could not load devices.",
+    };
+  }
+  renderDeviceChoices();
 }
 
 function updateEntityHint() {
@@ -563,7 +655,13 @@ function validateProfiles(list) {
     if (seen.has(key)) throw new Error(`Profile names must be unique: ${name}`);
     seen.add(key);
     const match = typeof profile.match === "string" ? profile.match.trim() : "";
-    if (!match) throw new Error(`Profile "${name}" needs a device/browser match.`);
+    const device = typeof profile.device === "string" ? profile.device.trim() : "";
+    if (device && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(device)) {
+      throw new Error(`Profile "${name}" has an invalid device/group entity ID.`);
+    }
+    if (!match && !device) {
+      throw new Error(`Profile "${name}" needs a device/group entity or a User-Agent match.`);
+    }
   });
 }
 
@@ -575,6 +673,7 @@ function profilesForSave() {
       ...clone(profile),
       name: typeof profile.name === "string" ? profile.name.trim() : "",
       match: typeof profile.match === "string" ? profile.match.trim() : "",
+      device: typeof profile.device === "string" ? profile.device.trim() : "",
       settings,
     };
   });
@@ -582,6 +681,7 @@ function profilesForSave() {
   if (selected) {
     selected.name = $("profile-name").value.trim();
     selected.match = $("profile-match").value.trim();
+    selected.device = $("profile-device").value.trim();
     selected.settings = buildProfileSettings(selected.settings);
   }
   validateProfiles(list);
@@ -701,7 +801,7 @@ function saveSelectedDashboard(value) {
 }
 
 async function loadSelected() {
-  await Promise.all([defaultsPromise, weatherPromise]);
+  await Promise.all([defaultsPromise, weatherPromise, devicePromise]);
   const token = ++loadToken;
   const urlPath = selectedUrlPath();
   current = null;
@@ -736,7 +836,7 @@ async function loadSelected() {
 }
 
 async function loadDashboards() {
-  await Promise.all([defaultsPromise, weatherPromise]);
+  await Promise.all([defaultsPromise, weatherPromise, devicePromise]);
   const select = $("dashboard");
   try {
     const data = await fetchJson("api/settings/dashboards");
@@ -869,6 +969,7 @@ function captureCurrentState() {
     const profile = profiles[profileIndex];
     profile.name = $("profile-name").value.trim();
     profile.match = $("profile-match").value.trim();
+    profile.device = $("profile-device").value.trim();
     profile.settings = buildProfileSettings(profile.settings);
   } else {
     baseConfig = buildConfig();
@@ -885,6 +986,7 @@ function init() {
   $("reload").addEventListener("click", () => {
     showNotice("form-error", "");
     weatherPromise = loadWeatherOptions();
+    devicePromise = loadDeviceOptions();
     loadSelected();
   });
   $("profile").addEventListener("change", () => {
@@ -927,7 +1029,7 @@ function init() {
     const settings = clone(baseConfig);
     for (const key of PROFILE_EXCLUDED_KEYS) delete settings[key];
     applyProfileFields(settings);
-    const profile = { name, match: "", settings };
+    const profile = { name, match: "", device: "", settings };
     profiles.push(profile);
     profileIndex = profiles.length - 1;
     fillForm(profileViewConfig(profile));
@@ -965,6 +1067,7 @@ function init() {
   });
   defaultsPromise = loadVideoDefaults();
   weatherPromise = loadWeatherOptions();
+  devicePromise = loadDeviceOptions();
   refreshStatus();
   setInterval(refreshStatus, 3000);
   loadDashboards();

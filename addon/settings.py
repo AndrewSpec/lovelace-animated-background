@@ -220,6 +220,100 @@ def list_weather_entities(client) -> list[dict]:
     )
 
 
+ENTITY_ID_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+
+
+def list_profile_targets(client) -> dict:
+    """Return Browser Mod browser entities and HA groups usable as profile targets."""
+    states = client.call("get_states")
+    if not isinstance(states, list):
+        raise SettingsError(
+            "Home Assistant returned an invalid state list", "ha_invalid_response", 502
+        )
+
+    names: dict[str, str] = {}
+    groups: list[dict] = []
+    for item in states:
+        if not isinstance(item, dict):
+            continue
+        entity_id = item.get("entity_id")
+        if not isinstance(entity_id, str) or not ENTITY_ID_RE.match(entity_id):
+            continue
+        attributes = item.get("attributes")
+        if not isinstance(attributes, dict):
+            attributes = {}
+        name = attributes.get("friendly_name")
+        if not isinstance(name, str) or not name.strip():
+            name = entity_id
+        names[entity_id] = name.strip()
+        if entity_id.startswith("group."):
+            groups.append({"entity_id": entity_id, "name": name.strip()})
+
+    registry_error = ""
+    try:
+        registry = client.call("config/entity_registry/list")
+        if not isinstance(registry, list):
+            raise SettingsError(
+                "Home Assistant returned an invalid entity registry", "ha_invalid_response", 502
+            )
+    except HaError as error:
+        registry = []
+        registry_error = error.message or "Could not list Browser Mod browsers"
+
+    device_names: dict[str, str] = {}
+    try:
+        devices = client.call("config/device_registry/list")
+        if isinstance(devices, list):
+            for device in devices:
+                if not isinstance(device, dict) or not isinstance(device.get("id"), str):
+                    continue
+                name = device.get("name_by_user") or device.get("name")
+                if isinstance(name, str) and name.strip():
+                    device_names[device["id"]] = name.strip()
+    except HaError:
+        device_names = {}
+
+    by_device: dict[str, list[dict]] = {}
+    for entry in registry:
+        if not isinstance(entry, dict) or entry.get("platform") != "browser_mod":
+            continue
+        if not isinstance(entry.get("entity_id"), str):
+            continue
+        device = entry.get("device_id") or entry["entity_id"]
+        by_device.setdefault(str(device), []).append(entry)
+
+    browsers: list[dict] = []
+    for entries in by_device.values():
+        activity = next(
+            (
+                entry for entry in entries
+                if isinstance(entry.get("unique_id"), str)
+                and entry["unique_id"].endswith("-activity")
+            ),
+            entries[0],
+        )
+        entity_id = activity.get("entity_id")
+        if not isinstance(entity_id, str):
+            continue
+        device = activity.get("device_id")
+        name = (
+            (device_names.get(str(device)) if device else None)
+            or names.get(entity_id)
+            or activity.get("original_name")
+            or activity.get("name")
+        )
+        if not isinstance(name, str) or not name.strip():
+            name = entity_id
+        browsers.append({"entity_id": entity_id, "name": name.strip()})
+
+    key = lambda target: (target["name"].casefold(), target["entity_id"])
+    return {
+        "browsers": sorted(browsers, key=key),
+        "groups": sorted(groups, key=key),
+        "error": registry_error,
+    }
+
+
 def _read_dashboard(client, url_path: str | None):
     entries = list_dashboards(client)
     entry = next((item for item in entries if item["url_path"] == url_path), None)
@@ -484,7 +578,7 @@ def validate_config(value) -> dict:
         label = f"device_profiles[{index}]"
         if not isinstance(profile, dict):
             raise SettingsError(f"{label} must be a mapping")
-        extra = sorted(set(profile) - {"name", "match", "settings"})
+        extra = sorted(set(profile) - {"name", "match", "device", "settings"})
         if extra:
             raise SettingsError(f"{label} has unsupported keys: {', '.join(extra)}")
         name = profile.get("name")
@@ -495,10 +589,18 @@ def validate_config(value) -> dict:
         if key in names:
             raise SettingsError(f"device_profiles names must be unique: {name}")
         names.add(key)
-        match = profile.get("match")
-        if not isinstance(match, str) or not match.strip():
-            raise SettingsError(f"{label}.match must be non-empty text")
+        match = profile.get("match", "")
+        if not isinstance(match, str):
+            raise SettingsError(f"{label}.match must be text")
         match = match.strip()
+        device = profile.get("device", "")
+        if not isinstance(device, str):
+            raise SettingsError(f"{label}.device must be text")
+        device = device.strip().lower()
+        if device and not ENTITY_ID_RE.match(device):
+            raise SettingsError(f"{label}.device must be a Home Assistant entity ID")
+        if not match and not device:
+            raise SettingsError(f"{label} needs a match or a device entity")
         settings_value = profile.get("settings")
         if not isinstance(settings_value, dict):
             raise SettingsError(f"{label}.settings must be a mapping")
@@ -507,12 +609,15 @@ def validate_config(value) -> dict:
             raise SettingsError(
                 f"{label}.settings cannot override shared or structural keys: {', '.join(forbidden)}"
             )
-        cleaned.append({
-            **profile,
+        cleaned_profile = {
             "name": name,
-            "match": match,
             "settings": _validate_settings_fields(settings_value),
-        })
+        }
+        if match:
+            cleaned_profile["match"] = match
+        if device:
+            cleaned_profile["device"] = device
+        cleaned.append(cleaned_profile)
     config["device_profiles"] = cleaned
     return config
 

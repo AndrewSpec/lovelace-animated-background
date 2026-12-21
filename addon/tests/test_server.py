@@ -45,12 +45,22 @@ class _FakeClient:
         self.dashboards = [{"url_path": "home", "title": "Home", "mode": "storage"}]
         self.configs = {"home": {"title": "Home", "views": [{"title": "Home"}], "animated_background": {"entity": "weather.old"}}}
         self.error = None
+        self.registry_error = None
         self.calls = []
         self.saves = []
         self.states = [
             {"entity_id": "weather.office", "state": "cloudy", "attributes": {"friendly_name": "Office"}},
             {"entity_id": "sensor.temp", "state": "20", "attributes": {"friendly_name": "Temp"}},
             {"entity_id": "weather.home", "state": "sunny", "attributes": {"friendly_name": "Home"}},
+            {"entity_id": "binary_sensor.tablet_browser", "state": "on", "attributes": {"friendly_name": "Tablet browser"}},
+            {"entity_id": "group.tablets", "state": "on", "attributes": {"friendly_name": "Tablets", "entity_id": ["binary_sensor.tablet_browser"]}},
+        ]
+        self.registry = [
+            {"entity_id": "binary_sensor.tablet_browser", "platform": "browser_mod", "device_id": "tab", "unique_id": "Tablet-activity", "disabled_by": "integration"},
+            {"entity_id": "sensor.tablet_browser_useragent", "platform": "browser_mod", "device_id": "tab", "unique_id": "Tablet-userAgent"},
+        ]
+        self.devices = [
+            {"id": "tab", "name": "Lenovo Tablet", "name_by_user": None},
         ]
 
     def call(self, message_type, **payload):
@@ -59,6 +69,12 @@ class _FakeClient:
             raise self.error
         if message_type == "get_states":
             return copy.deepcopy(self.states)
+        if message_type == "config/entity_registry/list":
+            if self.registry_error is not None:
+                raise self.registry_error
+            return copy.deepcopy(self.registry)
+        if message_type == "config/device_registry/list":
+            return copy.deepcopy(self.devices)
         if message_type == "lovelace/dashboards/list":
             return copy.deepcopy(self.dashboards)
         url_path = payload.get("url_path")
@@ -150,10 +166,12 @@ class SettingsEndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b'<select id="entity"></select>', body)
         self.assertIn(b"entity-hint", body)
+        self.assertIn(b'id="profile-device"', body)
         status, _, body = self.request("GET", "/settings.js")
         self.assertEqual(status, 200)
         self.assertIn(b"api/settings/weather", body)
         self.assertIn(b"weatherStateChoices", body)
+        self.assertIn(b"api/settings/devices", body)
 
     def test_unknown_static_path_is_404(self):
         status, _, body = self.request("GET", "/../server.py")
@@ -176,6 +194,27 @@ class SettingsEndpointTests(unittest.TestCase):
         self.assertIn("sunny", payload["states"])
         self.assertEqual(payload["entities"], [])
         self.assertIn("Rejected token", payload["entities_error"])
+
+    def test_devices_endpoint_lists_browser_mod_browsers_and_groups(self):
+        status, payload = self.json_request("GET", "/api/settings/devices")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload["browsers"],
+            [{"entity_id": "binary_sensor.tablet_browser", "name": "Lenovo Tablet"}],
+        )
+        self.assertEqual(
+            payload["groups"],
+            [{"entity_id": "group.tablets", "name": "Tablets"}],
+        )
+        self.assertEqual(payload["error"], "")
+
+    def test_devices_endpoint_keeps_groups_when_registry_fails(self):
+        self.fake.registry_error = settings.HaError("Registry denied", "unauthorized")
+        status, payload = self.json_request("GET", "/api/settings/devices")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["browsers"], [])
+        self.assertEqual([item["entity_id"] for item in payload["groups"]], ["group.tablets"])
+        self.assertIn("Registry denied", payload["error"])
 
     def test_list_and_get_dashboard_endpoints(self):
         status, payload = self.json_request("GET", "/api/settings/dashboards")

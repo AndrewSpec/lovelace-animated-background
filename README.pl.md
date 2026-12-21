@@ -253,14 +253,15 @@ z oryginalnym formatem Animated Background.
 
 ### Profile urządzeń (tablet, telefon, przeglądarka)
 
-W **Dashboard settings** lista **Device profile** zaczyna się od **Default (all devices)**. Default przechowuje ustawienia najwyższego poziomu i wspólne adresy URL wideo; jest używany przez każde urządzenie bez pasującego profilu. Naciśnij **Add profile**, podaj nazwę i fragment przeglądarki/urządzenia (np. `iPad` lub `SM-S928B`), a następnie edytuj formularz. Profil zapisuje wszystkie ustawienia dostępne w konfiguratorze (renderer, jakość i efekty Cielo, cache wideo, odświeżanie, flagę enabled, przezroczystość itd.) poza adresami URL wideo, które zawsze zostają w Default. Lista pozwala przełączać i edytować profile; wybór jest zapisywany jako lista `device_profiles` w dashboardzie:
+W **Dashboard settings** lista **Device profile** zaczyna się od **Default (all devices)**. Default przechowuje ustawienia najwyższego poziomu i wspólne adresy URL wideo; jest używany przez każde urządzenie bez pasującego profilu. Naciśnij **Add profile**, podaj nazwę oraz opcjonalnie wybierz encję **Device / group** i/lub wpisz **User-Agent match** (np. `iPad` lub `SM-S928B`), a następnie edytuj formularz. Lista urządzeń pochodzi z encji przeglądarek **Browser Mod** oraz grup Home Assistant; grupa pasuje, gdy encja bieżącej przeglądarki Browser Mod jest jej członkiem (także w zagnieżdżonych grupach). Profil zapisuje wszystkie ustawienia dostępne w konfiguratorze (renderer, jakość i efekty Cielo, cache wideo, odświeżanie, flagę enabled, przezroczystość itd.) poza adresami URL wideo, które zawsze zostają w Default. Lista pozwala przełączać i edytować profile; wybór jest zapisywany jako lista `device_profiles` w dashboardzie:
 
 ```yaml
 animated_background:
   # Ustawienia Default i wspólne default_url / state_url ...
   device_profiles:
     - name: Tablet
-      match: iPad
+      device: group.tablets   # opcjonalnie; albo encja przeglądarki Browser Mod
+      match: iPad             # opcjonalnie; nadal używane, gdy brak encji
       settings:
         renderer: cielo
         entity: weather.home
@@ -269,7 +270,7 @@ animated_background:
         animations: false
 ```
 
-W czasie działania podciąg `match` (bez rozróżniania wielkości liter) jest sprawdzany w user agencie przeglądarki; wygrywa najdłuższe dopasowanie. Urządzenie bez dopasowania używa Default. Pasujący profil to kompletny snapshot: brakujące w `settings` klucze korzystają z domyślnych wartości aplikacji, a nie z Default, natomiast `default_url` i `state_url` zawsze pochodzą z Default. `views`, `groups`, filtry użytkowników/urządzeń ani samo `device_profiles` nie mogą być nadpisywane w profilu.
+W czasie działania dopasowanie celu profilu sprawdzane jest w kolejności: bezpośrednia encja przeglądarki Browser Mod (najbardziej szczegółowa), członkostwo w skonfigurowanej grupie Home Assistant, a na końcu podciąg `match` (bez rozróżniania wielkości liter) w user agencie przeglądarki (wygrywa najdłuższy). Role są rozwiązywane ze stanów `hass`, a dla Browser Mod z encji przeglądarki udostępnianych przez Browser Mod w bieżącej przeglądarce; jeśli Browser Mod nie jest dostępny lub przeglądarka nie jest w nim zarejestrowana, profil nadal pasuje przez `match`. Urządzenie bez dopasowania używa Default. Pasujący profil to kompletny snapshot: brakujące w `settings` klucze korzystają z domyślnych wartości aplikacji, a nie z Default, natomiast `default_url` i `state_url` zawsze pochodzą z Default. `views`, `groups`, filtry użytkowników/urządzeń ani samo `device_profiles` nie mogą być nadpisywane w profilu. Profil wymaga `device` i/lub `match`; bez żadnego z nich zapis zostanie odrzucony.
 
 ### Animowane niebo Cielo zamiast wideo (opcjonalnie)
 

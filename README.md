@@ -256,14 +256,15 @@ original Animated Background format.
 
 ### Device profiles (tablet, phone, browser)
 
-In **Dashboard settings**, the **Device profile** dropdown starts at **Default (all devices)**. Default holds the top-level settings and shared video URLs; it is used for every device without a matching profile. Press **Add profile**, give it a name and a browser/device substring (for example `iPad` or `SM-S928B`), then edit the form. A profile stores every setting exposed in the configurator (renderer, Cielo quality and effects, video cache, refresh, enabled flag, opacity, and so on) except the video URLs, which always stay in Default. The profile dropdown lets you switch and edit them; the selection is saved as a `device_profiles` list on the dashboard:
+In **Dashboard settings**, the **Device profile** dropdown starts at **Default (all devices)**. Default holds the top-level settings and shared video URLs; it is used for every device without a matching profile. Press **Add profile**, give it a name, and choose an optional **Device / group** entity and/or a **User-Agent match** (for example `iPad` or `SM-S928B`), then edit the form. The device list comes from **Browser Mod** browser entities and Home Assistant groups; a group matches when the current browser's Browser Mod entity is a member (including nested groups). A profile stores every setting exposed in the configurator (renderer, Cielo quality and effects, video cache, refresh, enabled flag, opacity, and so on) except the video URLs, which always stay in Default. The profile dropdown lets you switch and edit them; the selection is saved as a `device_profiles` list on the dashboard:
 
 ```yaml
 animated_background:
   # Default settings and shared default_url / state_url ...
   device_profiles:
     - name: Tablet
-      match: iPad
+      device: group.tablets   # optional; or a Browser Mod browser entity
+      match: iPad             # optional; still used when no entity is available
       settings:
         renderer: cielo
         entity: weather.home
@@ -272,7 +273,7 @@ animated_background:
         animations: false
 ```
 
-At runtime the case-insensitive `match` substring is checked against the browser user agent; the longest match wins. An unmatched device uses Default. A matching profile is a complete snapshot: keys missing in its `settings` fall back to application defaults, not to Default, while `default_url` and `state_url` always come from Default. `views`, `groups`, user/device filters and `device_profiles` itself cannot be overridden inside a profile.
+At runtime a profile target is checked in this order: a direct Browser Mod browser entity match (most specific), membership in a configured Home Assistant group, then the case-insensitive `match` substring against the browser user agent (the longest substring wins). Roles are resolved from `hass` states and, for Browser Mod, from the browser entities exposed by Browser Mod in the current browser; if Browser Mod is not available or the browser is not registered there, the profile still matches by `match`. An unmatched device uses Default. A matching profile is a complete snapshot: keys missing in its `settings` fall back to application defaults, not to Default, while `default_url` and `state_url` always come from Default. `views`, `groups`, user/device filters and `device_profiles` itself cannot be overridden inside a profile. A profile needs a `device` and/or a `match`; without either, saving is rejected.
 
 ### Cielo animated sky instead of video (optional)
 

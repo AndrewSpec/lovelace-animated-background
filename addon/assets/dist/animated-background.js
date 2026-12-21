@@ -5868,18 +5868,75 @@ const PROFILE_MANAGED = [
   'wind_effects', 'snow_cover', 'heat_shimmer',
 ];
 
-function matchingProfile(profiles, agent) {
+function browserEntityIds(value) {
+  const entities = new Set();
+  function add(item) {
+    if (typeof item === 'string') {
+      if (item.trim()) entities.add(item.trim().toLowerCase());
+      return;
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+    if (typeof item.entity_id === 'string' && item.entity_id.trim()) {
+      entities.add(item.entity_id.trim().toLowerCase());
+    }
+  }
+  if (Array.isArray(value) || value instanceof Set) {
+    for (const item of value) add(item);
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) add(item);
+  }
+  return entities;
+}
+
+function groupMembers(entityId, hass, seen = new Set()) {
+  const key = entityId.toLowerCase();
+  if (seen.has(key)) return [];
+  seen.add(key);
+  const members = hass?.states?.[key]?.attributes?.entity_id;
+  const ids = Array.isArray(members)
+    ? members
+    : typeof members === 'string' ? members.split(',') : [];
+  const found = [];
+  for (const member of ids) {
+    if (typeof member !== 'string' || !member.trim()) continue;
+    const id = member.trim().toLowerCase();
+    found.push(id, ...groupMembers(id, hass, seen));
+  }
+  return found;
+}
+
+function profileScore(profile, agent, entities, hass) {
   let best = null;
-  let bestLength = 0;
+  const device = typeof profile.device === 'string' ? profile.device.trim().toLowerCase() : '';
+  if (device) {
+    if (entities.has(device)) best = { tier: 2, weight: 1 };
+    else if (groupMembers(device, hass).some(id => entities.has(id))) best = { tier: 1, weight: 1 };
+  }
+  const match = typeof profile.match === 'string' ? profile.match.trim().toLowerCase() : '';
+  if (match && agent.includes(match)) {
+    const candidate = { tier: 0, weight: match.length };
+    if (!best || candidate.tier > best.tier || (candidate.tier === best.tier && candidate.weight > best.weight)) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function matchingProfile(profiles, agent, entities, hass) {
+  let best = null;
+  let bestTier = -1;
+  let bestWeight = -1;
   for (const profile of list(profiles)) {
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) continue;
     if (typeof profile.name !== 'string' || !profile.name.trim()) continue;
-    if (typeof profile.match !== 'string' || !profile.match.trim()) continue;
     if (!profile.settings || typeof profile.settings !== 'object' || Array.isArray(profile.settings)) continue;
-    const match = profile.match.trim().toLowerCase();
-    if (!agent.includes(match) || match.length <= bestLength) continue;
-    best = profile;
-    bestLength = match.length;
+    const score = profileScore(profile, agent, entities, hass);
+    if (!score) continue;
+    if (score.tier > bestTier || (score.tier === bestTier && score.weight > bestWeight)) {
+      best = profile;
+      bestTier = score.tier;
+      bestWeight = score.weight;
+    }
   }
   return best;
 }
@@ -5947,11 +6004,12 @@ function dailyChoice(urls, state, now) {
   return urls[hash % urls.length];
 }
 
-function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date(), localVideos = null }) {
+function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date(), localVideos = null, browserEntities = null }) {
   const root = lovelace?.config?.animated_background;
   if (!root) return null;
   const agent = String(userAgent).toLowerCase();
-  const profile = matchingProfile(root.device_profiles, agent);
+  const entities = browserEntityIds(browserEntities);
+  const profile = matchingProfile(root.device_profiles, agent, entities, hass);
   if (root.enabled === false && !profile) return null;
   const config = effectiveConfig(root, activeView(lovelace, pathname), profile);
   if (!config || config.enabled === false) return null;
@@ -6005,13 +6063,15 @@ function afterDefinition(name, wake) {
   window.customElements.whenDefined(name).then(() => wake.refresh?.());
 }
 
+const browserModEvents = ['browser-mod-ready', 'browser-mod-entities-update'];
+
 function watchDashboard(emit) {
-  let frame, host, provider, panel, root, lovelace, config, shadow;
+  let frame, host, provider, panel, root, lovelace, config, shadow, browserMod;
   let dirty = true;
   const pending = new Set();
   const wake = { refresh };
   const observer = new MutationObserver(refresh);
-  const events = ['location-changed', 'popstate', 'pageshow'];
+  const events = ['location-changed', 'popstate', 'pageshow', 'browser-mod-bootstrap'];
   // Lit updates can replace config without changing any DOM nodes.
   const controller = {
     hostUpdated() {
@@ -6026,6 +6086,14 @@ function watchDashboard(emit) {
   function refresh() {
     dirty = true;
     schedule();
+  }
+
+  function bindBrowserMod() {
+    const next = window.browser_mod;
+    if (next === browserMod) return;
+    for (const event of browserModEvents) browserMod?.removeEventListener?.(event, schedule);
+    browserMod = next;
+    for (const event of browserModEvents) browserMod?.addEventListener?.(event, schedule);
   }
 
   const visibility = { attributeFilter: ['hidden', 'inert'] };
@@ -6087,9 +6155,11 @@ function watchDashboard(emit) {
     const target = active && shadow ? panel : null;
     lovelace = panel?.lovelace;
     config = lovelace?.config;
+    bindBrowserMod();
     emit({
       target, lovelace: target?.lovelace, hass: provider?.value ?? host?.hass ?? target?.hass,
       pathname, userAgent: window.navigator.userAgent, now: new Date(),
+      browserEntities: window.browser_mod?.browserEntities ?? null,
     });
   }
 
@@ -6098,6 +6168,7 @@ function watchDashboard(emit) {
   return () => {
     wake.refresh = null;
     for (const event of events) window.removeEventListener(event, refresh);
+    for (const event of browserModEvents) browserMod?.removeEventListener?.(event, schedule);
     if (frame != null) window.cancelAnimationFrame(frame);
     observer.disconnect();
     root?.removeController(controller);

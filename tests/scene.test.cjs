@@ -258,3 +258,61 @@ test('device profiles use the longest case-insensitive match and can override a 
   assert.equal(scene(root, '/dashboard/', { userAgent: 'Desktop' }), null);
   assert.equal(scene({ ...source, enabled: false }, '/dashboard/'), null);
 });
+
+test('device profiles match Browser Mod entities and HA groups before User-Agent', () => {
+  const groupHass = {
+    ...hass,
+    states: {
+      ...hass.states,
+      'group.tablets': { attributes: { entity_id: ['binary_sensor.other', 'sensor.tablet_browser_useragent'] } },
+      'group.all_tablets': { attributes: { entity_id: 'group.tablets' } },
+    },
+  };
+  const root = {
+    ...source,
+    quality: 'high',
+    device_profiles: [
+      { name: 'Tablet', device: 'binary_sensor.tablet_browser', settings: { quality: 'lite' } },
+      { name: 'Tablets', device: 'group.all_tablets', settings: { quality: 'low' } },
+      { name: 'Legacy', match: 'Tablet', settings: { quality: 'medium' } },
+    ],
+  };
+  const direct = scene(root, '/dashboard/', {
+    hass: groupHass,
+    userAgent: 'Mozilla Tablet/1',
+    browserEntities: {
+      activity: { entity_id: 'binary_sensor.tablet_browser', enabled: true },
+      userAgent: { entity_id: 'sensor.tablet_browser_useragent', enabled: true },
+    },
+  });
+  assert.equal(direct.config.quality, 'lite', 'direct entity target beats group and UA matches');
+
+  const nestedGroup = scene(root, '/dashboard/', {
+    hass: groupHass,
+    userAgent: 'Mozilla Tablet/1',
+    browserEntities: ['sensor.tablet_browser_useragent'],
+  });
+  assert.equal(nestedGroup.config.quality, 'low', 'nested group membership beats a UA match');
+
+  const legacy = scene(root, '/dashboard/', { userAgent: 'Mozilla Tablet/1', browserEntities: [] });
+  assert.equal(legacy.config.quality, 'medium');
+
+  const none = scene(root, '/dashboard/', { userAgent: 'Mozilla Desktop/1', browserEntities: [] });
+  assert.equal(none.config.quality, 'high');
+});
+
+test('device profile targets ignore malformed and include disabled Browser Mod entities', () => {
+  const root = {
+    ...source,
+    opacity: 0.6,
+    device_profiles: [
+      { name: 'Invalid device', device: 42, settings: { opacity: 0.1 } },
+      { name: 'Valid', device: 'binary_sensor.tablet_browser', settings: { opacity: 0.2 } },
+    ],
+  };
+  for (const browserEntities of [null, undefined, 'binary_sensor.tablet_browser', [null, {}]]) {
+    assert.equal(scene(root, '/dashboard/', { browserEntities }).config.opacity, 0.6);
+  }
+  assert.equal(scene(root, '/dashboard/', { browserEntities: [{ entity_id: 'binary_sensor.tablet_browser' }] }).config.opacity, 0.2);
+  assert.equal(scene(root, '/dashboard/', { browserEntities: [{ entity_id: 'binary_sensor.tablet_browser', enabled: false }] }).config.opacity, 0.2);
+});

@@ -70,15 +70,20 @@
             <input id="profile-name" type="text" placeholder="e.g. Tablet" spellcheck="false">
           </label>
           <label class="field">
-            <span>Match browser / device (substring)</span>
+            <span>User-Agent match (optional substring)</span>
             <input id="profile-match" type="text" placeholder="e.g. iPad or SM-S928B" spellcheck="false">
+          </label>
+          <label class="field span-2">
+            <span>Device / group (optional entity)</span>
+            <select id="profile-device" disabled></select>
+            <small id="profile-device-hint">Browser Mod browsers and Home Assistant groups are listed. Leave empty to match only by User-Agent.</small>
           </label>
         </div>
         <div class="actions">
           <button id="add-profile" type="button" class="secondary small-button">Add profile</button>
           <button id="delete-profile" type="button" class="secondary small-button">Delete profile</button>
         </div>
-        <p id="profile-hint" class="hint">Default is the fallback for every device without its own profile. A profile overrides every setting except video URLs, which always come from Default. Match is a case-insensitive substring of the browser user agent (for example <code>iPad</code> or <code>SM-S928B</code>).</p>
+        <p id="profile-hint" class="hint">Default is the fallback for every device without its own profile. A profile overrides every setting except video URLs, which always come from Default. A profile matches a selected browser entity, an HA group containing it, or a case-insensitive User-Agent substring. Entity and group roots come from Browser Mod; the most specific match wins.</p>
       </div>
 
       <fieldset id="general-fields">

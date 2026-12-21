@@ -428,6 +428,28 @@ class Handler(BaseHTTPRequestHandler):
                     "entities_error": entities_error,
                 },
             )
+        elif path == "/api/settings/devices":
+            try:
+                with ha_client() as client:
+                    payload = settings.list_profile_targets(client)
+                self.send_json(200, payload)
+            except settings.SettingsError as error:
+                log(f"Profile devices failed: {error}")
+                self.send_json(200, {"browsers": [], "groups": [], "error": error.message})
+            except settings.HaError as error:
+                log(f"Profile devices failed: {error.message}")
+                self.send_json(200, {
+                    "browsers": [],
+                    "groups": [],
+                    "error": error.message or "Could not list devices",
+                })
+            except Exception as error:
+                log(f"Profile devices failed: {error}")
+                self.send_json(200, {
+                    "browsers": [],
+                    "groups": [],
+                    "error": "Could not list devices",
+                })
         elif path == "/api/settings/dashboards":
             try:
                 with ha_client() as client:
