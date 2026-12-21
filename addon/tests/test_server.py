@@ -47,11 +47,18 @@ class _FakeClient:
         self.error = None
         self.calls = []
         self.saves = []
+        self.states = [
+            {"entity_id": "weather.office", "state": "cloudy", "attributes": {"friendly_name": "Office"}},
+            {"entity_id": "sensor.temp", "state": "20", "attributes": {"friendly_name": "Temp"}},
+            {"entity_id": "weather.home", "state": "sunny", "attributes": {"friendly_name": "Home"}},
+        ]
 
     def call(self, message_type, **payload):
         self.calls.append((message_type, payload))
         if self.error is not None:
             raise self.error
+        if message_type == "get_states":
+            return copy.deepcopy(self.states)
         if message_type == "lovelace/dashboards/list":
             return copy.deepcopy(self.dashboards)
         url_path = payload.get("url_path")
@@ -138,10 +145,37 @@ class SettingsEndpointTests(unittest.TestCase):
         self.assertIn("text/css", content_type)
         self.assertIn(b".hero", body)
 
+    def test_configurator_uses_selects_for_entity_and_weather_state(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<select id="entity"></select>', body)
+        self.assertIn(b"entity-hint", body)
+        status, _, body = self.request("GET", "/settings.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"api/settings/weather", body)
+        self.assertIn(b"weatherStateChoices", body)
+
     def test_unknown_static_path_is_404(self):
         status, _, body = self.request("GET", "/../server.py")
         self.assertEqual(status, 404)
         self.assertEqual(body, b"not found")
+
+    def test_weather_endpoint_lists_states_and_weather_entities(self):
+        status, payload = self.json_request("GET", "/api/settings/weather")
+        self.assertEqual(status, 200)
+        self.assertIn("clear-night", payload["states"])
+        self.assertIn("mostlycloudy", payload["states"])
+        self.assertEqual([item["entity_id"] for item in payload["entities"]], ["weather.home", "weather.office"])
+        self.assertEqual(payload["entities"][0]["name"], "Home")
+        self.assertEqual(payload["entities_error"], "")
+
+    def test_weather_endpoint_keeps_states_when_ha_listing_fails(self):
+        self.fake.error = settings.HaError("Rejected token", "unauthorized")
+        status, payload = self.json_request("GET", "/api/settings/weather")
+        self.assertEqual(status, 200)
+        self.assertIn("sunny", payload["states"])
+        self.assertEqual(payload["entities"], [])
+        self.assertIn("Rejected token", payload["entities_error"])
 
     def test_list_and_get_dashboard_endpoints(self):
         status, payload = self.json_request("GET", "/api/settings/dashboards")
@@ -267,6 +301,16 @@ class VideoDefaultsTests(unittest.TestCase):
             self.assertGreater(len(urls), 0)
             for url in urls:
                 self.assertRegex(url, r"^https://cdn\.flixel\.com/flixel/[a-z0-9]{20}\.hd\.mp4$")
+
+
+class WeatherStatesTests(unittest.TestCase):
+    def test_fixed_weather_states_json_covers_sources(self):
+        states = server.weather_states()
+        for expected in ("clear-night", "cloudy", "fog", "partlycloudy", "rainy", "snowy", "sunny", "mostlycloudy"):
+            self.assertIn(expected, states)
+        self.assertEqual(len(states), len(set(states)))
+        for state in server.video_defaults()["state_url"]:
+            self.assertIn(state, states)
 
 
 class DefaultsEndpointTests(unittest.TestCase):

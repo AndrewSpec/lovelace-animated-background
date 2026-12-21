@@ -62,8 +62,8 @@
         <div class="field-grid">
           <label class="field span-2">
             <span>Weather / entity</span>
-            <input id="entity" type="text" placeholder="weather.home" spellcheck="false">
-            <small>Video mode uses the entity state in <code>state_url</code>. Cielo needs a <code>weather.*</code> entity.</small>
+            <select id="entity"></select>
+            <small id="entity-hint">Only <code>weather.*</code> entities from Home Assistant are listed. Video mode uses the entity state in <code>state_url</code>. Cielo needs a <code>weather.*</code> entity.</small>
           </label>
           <label class="field">
             <span>Renderer</span>

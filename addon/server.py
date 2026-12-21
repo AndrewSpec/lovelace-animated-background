@@ -157,6 +157,27 @@ def video_defaults() -> dict:
     return {"default_url": _video_url(default), "state_url": state_url}
 
 
+def weather_states() -> list[str]:
+    """Fixed list of Home Assistant weather states available to the editor."""
+    data = json.loads((ASSETS / "weather-states.json").read_text(encoding="utf-8"))
+    items = data.get("states") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise ValueError("weather-states.json must contain a list of states")
+    result: list[str] = []
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        state = item.strip()
+        if state not in result:
+            result.append(state)
+    for state in video_defaults().get("state_url", {}):
+        if state not in result:
+            result.append(state)
+    if not result:
+        raise ValueError("weather-states.json has no states")
+    return result
+
+
 def automation_payload() -> dict:
     return {
         "id": AUTOMATION_ID,
@@ -375,6 +396,38 @@ class Handler(BaseHTTPRequestHandler):
                         "code": "internal_error",
                     },
                 )
+        elif path == "/api/settings/weather":
+            try:
+                states = weather_states()
+            except Exception as error:
+                log(f"Weather states failed: {error}")
+                self.send_json(
+                    500,
+                    {
+                        "error": "Could not read the weather state list",
+                        "code": "internal_error",
+                    },
+                )
+                return
+            entities: list[dict] = []
+            entities_error = ""
+            try:
+                with ha_client() as client:
+                    entities = settings.list_weather_entities(client)
+            except settings.HaError as error:
+                entities_error = error.message or "Could not list weather entities"
+                log(f"Weather entities failed: {entities_error}")
+            except Exception as error:
+                entities_error = "Could not list weather entities"
+                log(f"Weather entities failed: {error}")
+            self.send_json(
+                200,
+                {
+                    "states": states,
+                    "entities": entities,
+                    "entities_error": entities_error,
+                },
+            )
         elif path == "/api/settings/dashboards":
             try:
                 with ha_client() as client:

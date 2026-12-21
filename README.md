@@ -143,8 +143,11 @@ videos. No token is pasted anywhere.
 The same panel can download videos again or repair the configuration later.
 **Dashboard settings** preserves views, groups, filters and keys it does not
 show, backs up the dashboard before saving, and reports a conflict if the
-dashboard changed meanwhile (press **Reload** and check the block). How it
-works, options and security notes: [`docs/ADDON.md`](docs/ADDON.md).
+dashboard changed meanwhile (press **Reload** and check the block). The weather
+entity field is a dropdown of `weather.*` entities from Home Assistant, and the
+state mapping uses a fixed list of weather states from
+`addon/assets/weather-states.json`. How it works, options and security notes:
+[`docs/ADDON.md`](docs/ADDON.md).
 
 ### 3. Add the dashboard block
 

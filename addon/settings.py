@@ -187,6 +187,39 @@ def list_dashboards(client) -> list[dict]:
     return entries
 
 
+def list_weather_entities(client) -> list[dict]:
+    """Return weather.* entities available in Home Assistant, sorted by name."""
+    states = client.call("get_states")
+    if not isinstance(states, list):
+        raise SettingsError(
+            "Home Assistant returned an invalid state list", "ha_invalid_response", 502
+        )
+
+    entities: dict[str, dict] = {}
+    for item in states:
+        if not isinstance(item, dict):
+            continue
+        entity_id = item.get("entity_id")
+        if not isinstance(entity_id, str) or not entity_id.startswith("weather."):
+            continue
+        attributes = item.get("attributes")
+        if not isinstance(attributes, dict):
+            attributes = {}
+        name = attributes.get("friendly_name")
+        if not isinstance(name, str) or not name.strip():
+            name = entity_id
+        state = item.get("state")
+        entities[entity_id] = {
+            "entity_id": entity_id,
+            "name": name.strip(),
+            "state": state if isinstance(state, str) else "",
+        }
+    return sorted(
+        entities.values(),
+        key=lambda entity: (entity["name"].casefold(), entity["entity_id"]),
+    )
+
+
 def _read_dashboard(client, url_path: str | None):
     entries = list_dashboards(client)
     entry = next((item for item in entries if item["url_path"] == url_path), None)

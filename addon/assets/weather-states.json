@@ -1,0 +1,21 @@
+{
+  "states": [
+    "clear-night",
+    "cloudy",
+    "exceptional",
+    "fog",
+    "hail",
+    "lightning",
+    "lightning-rainy",
+    "mostlycloudy",
+    "partlycloudy",
+    "pouring",
+    "rain",
+    "rainy",
+    "snowy",
+    "snowy-rainy",
+    "sunny",
+    "windy",
+    "windy-variant"
+  ]
+}

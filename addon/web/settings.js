@@ -17,6 +17,11 @@ let editable = false;
 let loadToken = 0;
 let videoDefaults = null;
 let defaultsPromise = Promise.resolve();
+let weatherStates = [];
+let weatherEntities = [];
+let weatherError = "";
+let weatherPromise = Promise.resolve();
+let weatherRequest = 0;
 
 const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
@@ -125,6 +130,94 @@ async function loadVideoDefaults() {
   }
 }
 
+async function loadWeatherOptions() {
+  const request = ++weatherRequest;
+  try {
+    const data = await fetchJson("api/settings/weather");
+    if (request !== weatherRequest) return;
+    weatherStates = Array.isArray(data && data.states)
+      ? data.states.filter((state) => typeof state === "string" && state)
+      : [];
+    weatherEntities = Array.isArray(data && data.entities)
+      ? data.entities.filter((entity) => entity && typeof entity.entity_id === "string")
+      : [];
+    weatherError = data && typeof data.entities_error === "string" ? data.entities_error : "";
+  } catch (error) {
+    if (request !== weatherRequest) return;
+    weatherStates = [];
+    weatherEntities = [];
+    weatherError = error.message || "Could not load weather settings.";
+  }
+  const entitySelect = $("entity");
+  if (entitySelect) renderEntityOptions(entitySelect.value);
+  updateEntityHint();
+}
+
+function updateEntityHint() {
+  const hint = $("entity-hint");
+  if (!hint) return;
+  if (weatherError) {
+    hint.textContent = `Could not load weather entities from Home Assistant: ${weatherError}. The saved entity is kept.`;
+  } else if (!weatherEntities.length) {
+    hint.textContent = "No weather.* entities were found in Home Assistant. The saved entity is kept.";
+  } else {
+    hint.textContent = "Only weather.* entities from Home Assistant are listed. Video mode uses the entity state in state_url. Cielo needs a weather.* entity.";
+  }
+}
+
+function renderEntityOptions(currentValue) {
+  const select = $("entity");
+  if (!select) return;
+  const value = typeof currentValue === "string" ? currentValue : select.value;
+  select.innerHTML = "";
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = weatherEntities.length ? "Select a weather entity" : "No weather entities found";
+  select.append(placeholder);
+  const seen = new Set();
+  for (const entity of weatherEntities) {
+    if (!entity || typeof entity.entity_id !== "string" || seen.has(entity.entity_id)) continue;
+    seen.add(entity.entity_id);
+    const option = document.createElement("option");
+    option.value = entity.entity_id;
+    const name = typeof entity.name === "string" && entity.name.trim() ? entity.name.trim() : entity.entity_id;
+    const state = typeof entity.state === "string" && entity.state ? ` — ${entity.state}` : "";
+    option.textContent = (name !== entity.entity_id ? `${name} (${entity.entity_id})` : entity.entity_id) + state;
+    select.append(option);
+  }
+  if (value && !seen.has(value)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    select.append(option);
+  }
+  select.value = value && [...select.options].some((option) => option.value === value) ? value : "";
+  updateEntityHint();
+}
+
+function weatherStateChoices(current) {
+  const choices = Array.isArray(weatherStates) ? [...weatherStates] : [];
+  if (!choices.length && videoDefaults && videoDefaults.state_url && typeof videoDefaults.state_url === "object") {
+    for (const state of Object.keys(videoDefaults.state_url)) {
+      if (!choices.includes(state)) choices.push(state);
+    }
+  }
+  if (current && !choices.includes(current)) choices.push(current);
+  return choices;
+}
+
+function syncStateOptions() {
+  const selects = [...$("state-rows").querySelectorAll("select.state-select")];
+  selects.forEach((select, index) => {
+    const rowState = stateRows[index] ? stateRows[index].state.trim() : "";
+    for (const option of select.options) {
+      if (!option.value) continue;
+      const used = stateRows.some((row, other) => other !== index && row.state.trim() === option.value);
+      option.disabled = used && option.value !== rowState;
+    }
+  });
+}
+
 function hasVideoSource(config) {
   const defaultUrl = typeof config.default_url === "string" ? config.default_url.trim() : "";
   if (defaultUrl) return true;
@@ -169,17 +262,26 @@ function renderStateRows() {
     stateLabel.className = "field";
     const stateTitle = document.createElement("span");
     stateTitle.textContent = "State";
-    const stateInput = document.createElement("input");
-    stateInput.type = "text";
-    stateInput.placeholder = "clear-night";
-    stateInput.value = row.state;
-    stateInput.spellcheck = false;
-    stateInput.disabled = !editable;
-    stateInput.addEventListener("input", () => {
-      row.state = stateInput.value;
+    const stateSelect = document.createElement("select");
+    stateSelect.className = "state-select";
+    stateSelect.disabled = !editable;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Select a weather state";
+    stateSelect.append(placeholder);
+    for (const state of weatherStateChoices(row.state.trim())) {
+      const option = document.createElement("option");
+      option.value = state;
+      option.textContent = state;
+      stateSelect.append(option);
+    }
+    stateSelect.value = row.state;
+    stateSelect.addEventListener("change", () => {
+      row.state = stateSelect.value;
+      syncStateOptions();
       updateYamlPreview();
     });
-    stateLabel.append(stateTitle, stateInput);
+    stateLabel.append(stateTitle, stateSelect);
 
     const urlsLabel = document.createElement("label");
     urlsLabel.className = "field";
@@ -211,12 +313,13 @@ function renderStateRows() {
     wrapper.append(stateLabel, urlsLabel, remove);
     container.append(wrapper);
   });
+  syncStateOptions();
 }
 
 function fillForm(config) {
   $("enabled").checked = config.enabled !== false;
   $("renderer").value = optionValue(config, "renderer", "video");
-  $("entity").value = typeof config.entity === "string" ? config.entity : "";
+  renderEntityOptions(typeof config.entity === "string" ? config.entity : "");
   $("transparent_panel").checked = config.transparent_panel === true;
   $("opacity").value = config.opacity ?? 99;
   $("refresh_on_update").checked = config.refresh_on_update === true;
@@ -417,7 +520,7 @@ function saveSelectedDashboard(value) {
 }
 
 async function loadSelected() {
-  await defaultsPromise;
+  await Promise.all([defaultsPromise, weatherPromise]);
   const token = ++loadToken;
   const urlPath = selectedUrlPath();
   current = null;
@@ -448,7 +551,7 @@ async function loadSelected() {
 }
 
 async function loadDashboards() {
-  await defaultsPromise;
+  await Promise.all([defaultsPromise, weatherPromise]);
   const select = $("dashboard");
   try {
     const data = await fetchJson("api/settings/dashboards");
@@ -578,6 +681,7 @@ function init() {
   });
   $("reload").addEventListener("click", () => {
     showNotice("form-error", "");
+    weatherPromise = loadWeatherOptions();
     loadSelected();
   });
   $("add-state").addEventListener("click", () => {
@@ -585,8 +689,8 @@ function init() {
     stateRows.push({ state: "", urls: "" });
     renderStateRows();
     updateYamlPreview();
-    const inputs = $("state-rows").querySelectorAll("input");
-    if (inputs.length) inputs[inputs.length - 1].focus();
+    const selects = $("state-rows").querySelectorAll("select.state-select");
+    if (selects.length) selects[selects.length - 1].focus();
   });
   $("save").addEventListener("click", saveSettings);
   $("copy").addEventListener("click", copyYaml);
@@ -600,6 +704,7 @@ function init() {
     updateYamlPreview();
   });
   defaultsPromise = loadVideoDefaults();
+  weatherPromise = loadWeatherOptions();
   refreshStatus();
   setInterval(refreshStatus, 3000);
   loadDashboards();

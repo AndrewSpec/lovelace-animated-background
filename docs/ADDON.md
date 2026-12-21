@@ -22,7 +22,13 @@ Assistant WebSocket API, reusing the Supervisor token on the server side.
 Storage-mode dashboards can be edited; YAML-mode dashboards and the
 auto-generated default dashboard are read-only and can be copied as YAML.
 Fields shown in the form are compiled into the block, while views, groups,
-user/device filters and unknown keys are preserved. If the dashboard has no
+user/device filters and unknown keys are preserved. The weather entity field
+is a dropdown filtered to the `weather.*` entities available in Home Assistant
+(the saved entity stays selectable if the list cannot be loaded). Each state
+in the mapping is chosen from a fixed list in `addon/assets/weather-states.json`
+covering Home Assistant weather states, `mostlycloudy`, and the states used by
+the default mapping; a state already present in the dashboard remains
+selectable so a save does not silently drop it. If the dashboard has no
 video source configured yet, the form starts with the default Animated
 Background mapping from `haos/sources.json`: `default_url` plus one `state_url`
 entry for each weather state (`sunny`, `cloudy`, `rainy`, ...), using the

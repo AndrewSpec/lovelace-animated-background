@@ -144,8 +144,11 @@ jest nigdzie wklejany.
 Ten sam panel może później ponownie pobrać filmy albo naprawić konfigurację.
 **Dashboard settings** zachowuje widoki, grupy, filtry i klucze, których nie
 pokazuje, tworzy kopię dashboardu przed zapisem i zgłasza konflikt, jeśli
-dashboard zmienił się w międzyczasie (naciśnij **Reload** i sprawdź blok). Jak
-to działa, opcje i uwagi o bezpieczeństwie: [`docs/ADDON.md`](docs/ADDON.md).
+dashboard zmienił się w międzyczasie (naciśnij **Reload** i sprawdź blok).
+Pole encji pogody to lista rozwijana z encjami `weather.*` z Home Assistant,
+a mapowanie stanów korzysta z listy rozwijanej ze stałą listą stanów pogody z
+`addon/assets/weather-states.json`. Jak to działa, opcje i uwagi o
+bezpieczeństwie: [`docs/ADDON.md`](docs/ADDON.md).
 
 ### 3. Dodaj blok dashboardu
 

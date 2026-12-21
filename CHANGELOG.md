@@ -6,6 +6,20 @@ own `1.x` versions and does not renumber the original date-tagged releases.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-21
+
+Add-on release; the frontend stays at 2.0.0-beta.1.
+
+### Changed
+
+- **Dashboard settings** now shows the weather entity as a dropdown filtered
+  to the `weather.*` entities available in Home Assistant, instead of a free
+  text field. If the entity list cannot be read, the saved entity is kept.
+- Weather states in the state mapping are selected from a fixed dropdown list
+  loaded from `addon/assets/weather-states.json` (Home Assistant weather
+  states plus `mostlycloudy` and every state present in the default
+  `sources.json` mapping). Existing custom states remain selectable.
+
 ## [1.7.1] - 2026-12-21
 
 Add-on release; the frontend stays at 2.0.0-beta.1.

@@ -12,7 +12,9 @@ Home Assistant, so it already has the Supervisor API token and write access to
 4. Under **Dashboard settings**, select a dashboard, edit the top-level
    `animated_background` block and press **Save to dashboard**. For the Cielo
    sky the form includes rain, snow and hail intensity levels (`auto`, `off`,
-   `light`, `medium`, `heavy`) and a `Max FPS` cap for slower tablets.
+   `light`, `medium`, `heavy`) and a `Max FPS` cap for slower tablets. The
+   weather entity field lists the `weather.*` entities from Home Assistant, and
+   the state mapping uses a fixed dropdown of weather states.
 
 The add-on copies the helper files and the `shell_command` into
 `/config`, creates the weekly video-refresh automation and downloads the example

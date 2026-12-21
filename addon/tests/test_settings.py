@@ -47,6 +47,34 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(entries[1]["editable"], True)
         self.assertEqual(entries[2]["editable"], False)
 
+    def test_list_weather_entities_filters_and_sorts(self):
+        class Client:
+            def call(self, message_type, **payload):
+                self.assert_type = message_type
+                return [
+                    {"entity_id": "weather.office", "state": "cloudy", "attributes": {"friendly_name": "Office"}},
+                    {"entity_id": "sensor.temp", "state": "20", "attributes": {"friendly_name": "Temp"}},
+                    {"entity_id": "weather.home", "state": "sunny", "attributes": {"friendly_name": "Home"}},
+                    {"entity_id": "weather.unnamed", "state": "rainy"},
+                ]
+
+        client = Client()
+        entities = settings.list_weather_entities(client)
+        self.assertEqual(client.assert_type, "get_states")
+        self.assertEqual([item["entity_id"] for item in entities], ["weather.home", "weather.office", "weather.unnamed"])
+        self.assertEqual(entities[0]["name"], "Home")
+        self.assertEqual(entities[0]["state"], "sunny")
+        self.assertEqual(entities[2]["name"], "weather.unnamed")
+
+    def test_list_weather_entities_rejects_invalid_response(self):
+        class Client:
+            def call(self, message_type, **payload):
+                return {"not": "a list"}
+
+        with self.assertRaises(settings.SettingsError) as ctx:
+            settings.list_weather_entities(Client())
+        self.assertEqual(ctx.exception.code, "ha_invalid_response")
+
     def test_list_does_not_duplicate_lovelace_default(self):
         client = FakeClient([
             {"url_path": "lovelace", "title": "Home", "mode": "storage"},
