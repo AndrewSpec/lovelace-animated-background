@@ -55,7 +55,30 @@ fi
 config_dir=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 video_dir=${ANIMATED_VIDEO_DIR:-$config_dir/www/animated-background}
 video_base=${ANIMATED_VIDEO_BASE:-https://cdn.flixel.com/flixel}
+
+# List the videos actually present on disk so the dashboard can swap CDN URLs
+# for local files. Only full 20-character Flixel ids in the .hd.mp4 naming
+# scheme are listed.
+write_manifest() {
+  manifest="$video_dir/.downloaded.$$"
+  for file in "$video_dir"/*.hd.mp4; do
+    [ -f "$file" ] || continue
+    name=${file##*/}
+    id=${name%.hd.mp4}
+    case "$id" in
+      ''|*[!a-z0-9]*) continue ;;
+    esac
+    [ "${#id}" -eq 20 ] || continue
+    printf '%s\n' "$id"
+  done | sort -u > "$manifest"
+  chmod 644 "$manifest"
+  mv -f "$manifest" "$video_dir/downloaded.txt"
+}
+
 mkdir -p "$video_dir"
+# Also write the manifest before downloading: videos already on disk stay
+# listed even if this run fails or gets a 304 response.
+write_manifest
 target="$video_dir/$video_id.hd.mp4"
 temp=$(mktemp "$video_dir/.$video_id.XXXXXX")
 cleanup() { rm -f "$temp"; }
@@ -98,4 +121,5 @@ if [ "$size" -lt 32 ] || [ "$(dd if="$temp" bs=1 skip=4 count=4 2>/dev/null)" !=
 fi
 chmod 644 "$temp"
 mv -f "$temp" "$target"
+write_manifest
 echo "SAVED: $video_id ($size bytes)"

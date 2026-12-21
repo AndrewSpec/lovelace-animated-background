@@ -2,6 +2,15 @@ function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
+const CDN_VIDEO = /^https?:\/\/cdn\.flixel\.com\/flixel\/([a-z0-9]{20})\.hd\.mp4$/;
+
+function localVideoUrl(url, localVideos) {
+  if (typeof url !== 'string' || typeof localVideos?.has !== 'function') return url;
+  const match = CDN_VIDEO.exec(url);
+  if (!match || !localVideos.has(match[1])) return url;
+  return `/local/animated-background/${match[1]}.hd.mp4`;
+}
+
 function activeView(lovelace, pathname) {
   const views = list(lovelace.config.views);
   const route = String(pathname.split('/').filter(Boolean)[1] ?? lovelace.current_view ?? 0);
@@ -51,7 +60,7 @@ function dailyChoice(urls, state, now) {
   return urls[hash % urls.length];
 }
 
-export function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date() }) {
+export function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date(), localVideos = null }) {
   const root = lovelace?.config?.animated_background;
   if (!root || root.enabled === false) return null;
   const config = effectiveConfig(root, activeView(lovelace, pathname));
@@ -72,8 +81,9 @@ export function resolveScene({ lovelace, hass, pathname = '', userAgent = '', no
 
   const state = entity?.state;
   const mapped = state && Object.hasOwn(config.state_url ?? {}, state) ? config.state_url[state] : null;
-  const url = dailyChoice(mapped, state, now) ?? dailyChoice(config.default_url, 'default', now);
-  if (typeof url !== 'string' || !url.trim() || url === 'none') return null;
+  const chosen = dailyChoice(mapped, state, now) ?? dailyChoice(config.default_url, 'default', now);
+  if (typeof chosen !== 'string' || !chosen.trim() || chosen === 'none') return null;
+  const url = localVideoUrl(chosen, localVideos);
   const kind = /\.(mp4|webm)$/i.test(url.split(/[?#]/, 1)[0]) ? 'video' : 'image';
   return { kind, url, config, stamp };
 }

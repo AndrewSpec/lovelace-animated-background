@@ -327,9 +327,21 @@ ustawione na potrzeby demonstracji; karty to zwykłe karty Lovelace.
 - Automatyzacja działa **w każdą niedzielę o 04:15** i sprawdza wszystkie 23
   identyfikatory. Używa `If-Modified-Since`, więc niezmienione pliki zwracają
   304 i nie są pobierane ponownie.
+- Po każdym udanym pobraniu, a także przed rozpoczęciem odświeżania,
+  `update_videos.sh` atomowo przepisuje
+  `www/animated-background/downloaded.txt` z id filmów obecnych na dysku.
+  Frontend czyta ten manifest i automatycznie podmienia każdy skonfigurowany
+  adres CDN Flixel (`https://cdn.flixel.com/flixel/<id>.hd.mp4`) na
+  `/local/animated-background/<id>.hd.mp4`; zapisana konfiguracja dashboardu
+  zachowuje pierwotny URL, więc niepobrany film nadal leci z CDN.
 - Aby dodać film, dopisz jego id do `sources.json`, uruchom
   `sh /config/animated-background-haos/update_videos.sh <id>` i wskaż lokalny
   URL w karcie.
+- W sekcji **Dashboard settings** dodatku dashboard bez skonfigurowanego źródła
+  wideo dostaje podpowiedziane domyślne mapowanie z `sources.json`:
+  `default_url` oraz `state_url` dla każdego stanu pogody. Adresy i przypisania
+  do pogody można dowolnie zmieniać, a **Save** zapisuje dopiero formularz;
+  samo otwarcie niczego nie pisze.
 
 ## Tablet z Androidem: pierwszy start
 

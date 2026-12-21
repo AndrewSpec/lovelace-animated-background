@@ -328,9 +328,20 @@ demo; the cards are ordinary Lovelace cards.
 - The automation runs **every Sunday at 04:15** and checks all 23 ids. It uses
   `If-Modified-Since`, so unchanged files return 304 and are not downloaded
   again.
+- After every successful download, and before a refresh starts,
+  `update_videos.sh` atomically rewrites
+  `www/animated-background/downloaded.txt` with the ids of the videos present
+  on disk. The frontend reads that manifest and automatically swaps each
+  configured Flixel CDN URL (`https://cdn.flixel.com/flixel/<id>.hd.mp4`) for
+  `/local/animated-background/<id>.hd.mp4`; the saved dashboard configuration
+  keeps the original URL so an unpublished video still streams from the CDN.
 - To add a video, add its id to `sources.json`, run
   `sh /config/animated-background-haos/update_videos.sh <id>` and reference the
   local URL in the card.
+- In the add-on's **Dashboard settings**, a dashboard without a video source is
+  pre-filled with the default mapping from `sources.json`: `default_url` and
+  `state_url` for each weather state. Adjust the URLs and weather assignments
+  as needed and press **Save**; the form does not write anything by itself.
 
 ### Why files instead of `file:` or `media_source:`
 

@@ -41,13 +41,27 @@ function mountBackground(container, scene, hass) {
 }
 
 const session = createSession(mountBackground);
+const localVideos = createLocalVideos();
 let reportedDevice = false;
-watchDashboard(snapshot => {
+let lastSnapshot = null;
+
+function reconcileSnapshot(snapshot) {
   const options = snapshot.lovelace?.config?.animated_background;
   mediaDebug = Boolean(options?.debug);
   const showDevice = mediaDebug && options.display_user_agent === true;
   if (showDevice && !reportedDevice) console.debug('[animated-background:device]', snapshot.userAgent);
   reportedDevice = showDevice;
-  const scene = snapshot.target && snapshot.hass ? resolveScene(snapshot) : null;
+  const scene = snapshot.target && snapshot.hass ? resolveScene({ ...snapshot, localVideos }) : null;
   session.reconcile(scene, snapshot.target, snapshot.hass);
+}
+
+watchDashboard(snapshot => {
+  lastSnapshot = snapshot;
+  reconcileSnapshot(snapshot);
+});
+
+// Once the manifest is known, re-resolve the last snapshot so downloaded
+// videos replace their CDN URLs without waiting for the next dashboard event.
+localVideos.ready.then(() => {
+  if (lastSnapshot) reconcileSnapshot(lastSnapshot);
 });

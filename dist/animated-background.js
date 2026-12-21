@@ -4967,6 +4967,15 @@ function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
+const CDN_VIDEO = /^https?:\/\/cdn\.flixel\.com\/flixel\/([a-z0-9]{20})\.hd\.mp4$/;
+
+function localVideoUrl(url, localVideos) {
+  if (typeof url !== 'string' || typeof localVideos?.has !== 'function') return url;
+  const match = CDN_VIDEO.exec(url);
+  if (!match || !localVideos.has(match[1])) return url;
+  return `/local/animated-background/${match[1]}.hd.mp4`;
+}
+
 function activeView(lovelace, pathname) {
   const views = list(lovelace.config.views);
   const route = String(pathname.split('/').filter(Boolean)[1] ?? lovelace.current_view ?? 0);
@@ -5016,7 +5025,7 @@ function dailyChoice(urls, state, now) {
   return urls[hash % urls.length];
 }
 
-function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date() }) {
+function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date(), localVideos = null }) {
   const root = lovelace?.config?.animated_background;
   if (!root || root.enabled === false) return null;
   const config = effectiveConfig(root, activeView(lovelace, pathname));
@@ -5037,8 +5046,9 @@ function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new
 
   const state = entity?.state;
   const mapped = state && Object.hasOwn(config.state_url ?? {}, state) ? config.state_url[state] : null;
-  const url = dailyChoice(mapped, state, now) ?? dailyChoice(config.default_url, 'default', now);
-  if (typeof url !== 'string' || !url.trim() || url === 'none') return null;
+  const chosen = dailyChoice(mapped, state, now) ?? dailyChoice(config.default_url, 'default', now);
+  if (typeof chosen !== 'string' || !chosen.trim() || chosen === 'none') return null;
+  const url = localVideoUrl(chosen, localVideos);
   const kind = /\.(mp4|webm)$/i.test(url.split(/[?#]/, 1)[0]) ? 'video' : 'image';
   return { kind, url, config, stamp };
 }
@@ -5796,6 +5806,42 @@ function playMedia(container, scene, store, preview, report) {
 return playMedia;
 })();
 
+// local-media.mjs
+const createLocalVideos = (() => {
+// The downloader writes a manifest of locally installed videos next to them.
+// It lets the dashboard swap Flixel CDN URLs for the local copies.
+const MANIFEST_URL = '/local/animated-background/downloaded.txt';
+const VIDEO_ID = /^[a-z0-9]{20}$/;
+
+function manifestIds(text) {
+  const ids = new Set();
+  if (typeof text !== 'string') return ids;
+  for (const line of text.split(/\r?\n/)) {
+    const id = line.trim();
+    if (VIDEO_ID.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+function createLocalVideos({ url = MANIFEST_URL, fetchImpl } = {}) {
+  let ids = new Set();
+  const request = fetchImpl ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  const ready = request
+    ? Promise.resolve()
+      .then(() => request(url, { cache: 'no-store' }))
+      .then(response => (response && response.ok ? response.text() : ''))
+      .then(text => { ids = manifestIds(text); })
+      .catch(() => { ids = new Set(); })
+    : Promise.resolve();
+  return {
+    has(id) { return ids.has(id); },
+    ready
+  };
+}
+
+return createLocalVideos;
+})();
+
 // Entry point for the single-file Lovelace resource assembled by tools/build.mjs.
 const storageFor = createStore();
 let mediaDebug = false;
@@ -5839,15 +5885,29 @@ function mountBackground(container, scene, hass) {
 }
 
 const session = createSession(mountBackground);
+const localVideos = createLocalVideos();
 let reportedDevice = false;
-watchDashboard(snapshot => {
+let lastSnapshot = null;
+
+function reconcileSnapshot(snapshot) {
   const options = snapshot.lovelace?.config?.animated_background;
   mediaDebug = Boolean(options?.debug);
   const showDevice = mediaDebug && options.display_user_agent === true;
   if (showDevice && !reportedDevice) console.debug('[animated-background:device]', snapshot.userAgent);
   reportedDevice = showDevice;
-  const scene = snapshot.target && snapshot.hass ? resolveScene(snapshot) : null;
+  const scene = snapshot.target && snapshot.hass ? resolveScene({ ...snapshot, localVideos }) : null;
   session.reconcile(scene, snapshot.target, snapshot.hass);
+}
+
+watchDashboard(snapshot => {
+  lastSnapshot = snapshot;
+  reconcileSnapshot(snapshot);
+});
+
+// Once the manifest is known, re-resolve the last snapshot so downloaded
+// videos replace their CDN URLs without waiting for the next dashboard event.
+localVideos.ready.then(() => {
+  if (lastSnapshot) reconcileSnapshot(lastSnapshot);
 });
 
 })();

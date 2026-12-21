@@ -112,12 +112,49 @@ def api(method: str, path: str, payload: dict | None = None) -> tuple[int, str]:
         return 0, str(error)
 
 
-def video_ids() -> list[str]:
+FLIXEL_BASE = "https://cdn.flixel.com/flixel"
+VIDEO_ID = re.compile(r"[a-z0-9]{20}")
+
+
+def sources_path() -> Path:
     source = CONFIG / "animated-background-haos" / "sources.json"
     if not source.exists():
         source = ASSETS / "haos" / "sources.json"
-    text = source.read_text()
+    return source
+
+
+def video_ids() -> list[str]:
+    text = sources_path().read_text()
     return sorted(set(re.findall(r'"([a-z0-9]{20})"', text)))
+
+
+def _video_url(video_id: str) -> str:
+    return f"{FLIXEL_BASE}/{video_id}.hd.mp4"
+
+
+def video_defaults() -> dict:
+    """Default video configuration, built from sources.json.
+
+    The URLs point at the Flixel CDN. The frontend swaps them for local files
+    when the downloader has stored the matching video.
+    """
+    data = json.loads(sources_path().read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("sources.json must be a mapping")
+    default = data.get("default")
+    if not isinstance(default, str) or not VIDEO_ID.fullmatch(default):
+        raise ValueError("sources.json has no valid default video id")
+    states = data.get("states")
+    if not isinstance(states, dict):
+        raise ValueError("sources.json has no states mapping")
+    state_url: dict[str, list[str]] = {}
+    for state, ids in states.items():
+        if not isinstance(state, str) or not state or not isinstance(ids, list):
+            continue
+        urls = [_video_url(item) for item in ids if isinstance(item, str) and VIDEO_ID.fullmatch(item)]
+        if urls:
+            state_url[state] = urls
+    return {"default_url": _video_url(default), "state_url": state_url}
 
 
 def automation_payload() -> dict:
@@ -326,6 +363,18 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 body = "\n".join(LOG).encode()
             self.send(200, body, "text/plain; charset=utf-8")
+        elif path == "/api/settings/defaults":
+            try:
+                self.send_json(200, video_defaults())
+            except Exception as error:
+                log(f"Video defaults failed: {error}")
+                self.send_json(
+                    500,
+                    {
+                        "error": "Could not read the default video configuration",
+                        "code": "internal_error",
+                    },
+                )
         elif path == "/api/settings/dashboards":
             try:
                 with ha_client() as client:

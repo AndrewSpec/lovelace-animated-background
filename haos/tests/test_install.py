@@ -229,6 +229,25 @@ class DownloaderTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.target().exists())
 
+    def test_manifest_lists_only_installed_videos(self) -> None:
+        self.video_dir.mkdir(parents=True, exist_ok=True)
+        (self.video_dir / ("A" * 20 + ".hd.mp4")).write_bytes(b"x")
+        (self.video_dir / "short.hd.mp4").write_bytes(b"x")
+        result = self.run_downloader(self.base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = self.video_dir / "downloaded.txt"
+        self.assertEqual(manifest.read_text(), self.id + "\n")
+
+    def test_manifest_survives_failed_refresh(self) -> None:
+        self.assertEqual(self.run_downloader(self.base).returncode, 0)
+        manifest = self.video_dir / "downloaded.txt"
+        before = manifest.read_bytes()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.assertNotEqual(self.run_downloader(self.base).returncode, 0)
+        self.assertEqual(manifest.read_bytes(), before)
+
     def test_unknown_id_is_rejected(self) -> None:
         env = os.environ.copy()
         env["ANIMATED_VIDEO_DIR"] = str(self.video_dir)

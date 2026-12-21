@@ -15,6 +15,8 @@ let baseConfig = {};
 let stateRows = [];
 let editable = false;
 let loadToken = 0;
+let videoDefaults = null;
+let defaultsPromise = Promise.resolve();
 
 const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
@@ -113,6 +115,36 @@ function stateRowsFrom(value) {
   }));
 }
 
+async function loadVideoDefaults() {
+  try {
+    const data = await fetchJson("api/settings/defaults");
+    if (data && typeof data === "object" && !Array.isArray(data)) videoDefaults = data;
+  } catch {
+    // The defaults are optional: leave the form empty when they cannot be read.
+    videoDefaults = null;
+  }
+}
+
+function hasVideoSource(config) {
+  const defaultUrl = typeof config.default_url === "string" ? config.default_url.trim() : "";
+  if (defaultUrl) return true;
+  const stateMap = config.state_url;
+  if (!stateMap || typeof stateMap !== "object" || Array.isArray(stateMap)) return false;
+  return Object.values(stateMap).some((value) => {
+    if (Array.isArray(value)) return value.some((item) => String(item ?? "").trim() !== "");
+    return String(value ?? "").trim() !== "";
+  });
+}
+
+function defaultsUsable() {
+  if (!videoDefaults) return false;
+  const defaultUrl = typeof videoDefaults.default_url === "string" ? videoDefaults.default_url.trim() : "";
+  const stateUrl = videoDefaults.state_url;
+  const hasState = stateUrl && typeof stateUrl === "object" && !Array.isArray(stateUrl)
+    && Object.keys(stateUrl).length > 0;
+  return Boolean(defaultUrl) || hasState;
+}
+
 function updatePanels() {
   const renderer = $("renderer").value;
   $("video-panel").hidden = renderer !== "video";
@@ -190,7 +222,14 @@ function fillForm(config) {
   $("refresh_on_update").checked = config.refresh_on_update === true;
   $("background").value = typeof config.background === "string" ? config.background : "";
 
-  $("default_url").value = typeof config.default_url === "string" ? config.default_url : "";
+  const useDefaults = !hasVideoSource(config) && defaultsUsable();
+  $("default_url").value = typeof config.default_url === "string" && config.default_url.trim() !== ""
+    ? config.default_url
+    : useDefaults ? String(videoDefaults.default_url || "") : "";
+  showNotice(
+    "defaults-hint",
+    useDefaults ? "Wstawiono domyślne wideo Animated Background — zapisz, aby je zastosować." : "",
+  );
   $("refresh_interval").value = config.refresh_interval ?? "";
   const cache = config.video_cache && typeof config.video_cache === "object" && !Array.isArray(config.video_cache)
     ? config.video_cache
@@ -208,7 +247,7 @@ function fillForm(config) {
   $("animations").checked = config.animations !== false;
   $("parallax").checked = config.parallax !== false;
 
-  stateRows = stateRowsFrom(config.state_url);
+  stateRows = stateRowsFrom(useDefaults ? videoDefaults.state_url : config.state_url);
   renderStateRows();
   updatePanels();
   updateYamlPreview();
@@ -378,6 +417,7 @@ function saveSelectedDashboard(value) {
 }
 
 async function loadSelected() {
+  await defaultsPromise;
   const token = ++loadToken;
   const urlPath = selectedUrlPath();
   current = null;
@@ -408,6 +448,7 @@ async function loadSelected() {
 }
 
 async function loadDashboards() {
+  await defaultsPromise;
   const select = $("dashboard");
   try {
     const data = await fetchJson("api/settings/dashboards");
@@ -558,6 +599,7 @@ function init() {
     updatePanels();
     updateYamlPreview();
   });
+  defaultsPromise = loadVideoDefaults();
   refreshStatus();
   setInterval(refreshStatus, 3000);
   loadDashboards();

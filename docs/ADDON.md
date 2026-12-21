@@ -22,7 +22,15 @@ Assistant WebSocket API, reusing the Supervisor token on the server side.
 Storage-mode dashboards can be edited; YAML-mode dashboards and the
 auto-generated default dashboard are read-only and can be copied as YAML.
 Fields shown in the form are compiled into the block, while views, groups,
-user/device filters and unknown keys are preserved. For Cielo the form also
+user/device filters and unknown keys are preserved. If the dashboard has no
+video source configured yet, the form starts with the default Animated
+Background mapping from `haos/sources.json`: `default_url` plus one `state_url`
+entry for each weather state (`sunny`, `cloudy`, `rainy`, ...), using the
+Flixel CDN URLs. The banner notes that the defaults are only filled in; edit
+the URLs or weather assignments freely, then press **Save** to write them.
+The frontend later swaps each Flixel URL for
+`/local/animated-background/<video-id>.hd.mp4` as soon as the downloader has
+saved that video and listed it in `downloaded.txt`. For Cielo the form also
 exposes `rain_intensity`, `snow_intensity`, `hail_intensity`
 (`auto|off|light|medium|heavy`, capping weather-driven particles and shader
 layers) and `max_fps` (1–60, empty keeps the quality preset's frame rate). A timestamped backup is

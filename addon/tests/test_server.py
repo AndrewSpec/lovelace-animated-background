@@ -241,3 +241,59 @@ class SettingsEndpointTests(unittest.TestCase):
         self.assertTrue(saved["saved"])
         save_payload = [c[1] for c in self.fake.calls if c[0] == "lovelace/config/save"][0]
         self.assertNotIn("url_path", save_payload)
+
+
+class VideoDefaultsTests(unittest.TestCase):
+    def test_defaults_cover_every_weather_state(self):
+        defaults = server.video_defaults()
+        self.assertEqual(
+            defaults["default_url"],
+            "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4",
+        )
+        self.assertEqual(len(defaults["state_url"]), 10)
+        self.assertIn("cloudy", defaults["state_url"])
+        self.assertEqual(
+            defaults["state_url"]["cloudy"],
+            [
+                "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4",
+                "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4",
+                "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4",
+                "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4",
+                "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4",
+                "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4",
+            ],
+        )
+        for urls in defaults["state_url"].values():
+            self.assertGreater(len(urls), 0)
+            for url in urls:
+                self.assertRegex(url, r"^https://cdn\.flixel\.com/flixel/[a-z0-9]{20}\.hd\.mp4$")
+
+
+class DefaultsEndpointTests(unittest.TestCase):
+    def test_defaults_endpoint_exposes_video_defaults(self):
+        import http.client
+        import json
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+            conn.request("GET", "/api/settings/defaults")
+            response = conn.getresponse()
+            body = response.read()
+            conn.close()
+            self.assertEqual(response.status, 200)
+            payload = json.loads(body)
+            self.assertEqual(
+                payload["default_url"],
+                "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4",
+            )
+            self.assertEqual(len(payload["state_url"]), 10)
+            self.assertIn("clear-night", payload["state_url"])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)

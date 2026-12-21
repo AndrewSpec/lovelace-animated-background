@@ -128,3 +128,57 @@ test('Cielo requires an existing weather entity and passes renderer options and 
     assert.equal(scene({ ...config, entity }), null);
   }
 });
+
+test('downloaded CDN videos are swapped for local copies', () => {
+  const id = 'ypy8bw9fgw1zv2b4htp2';
+  const cdn = `https://cdn.flixel.com/flixel/${id}.hd.mp4`;
+  const localVideos = { has: value => value === id };
+  const root = { ...source, state_url: { cloudy: cdn }, default_url: cdn };
+  const before = JSON.parse(JSON.stringify(root));
+
+  const resolved = scene(root, '/', { localVideos });
+  assert.equal(resolved.kind, 'video');
+  assert.equal(resolved.url, `/local/animated-background/${id}.hd.mp4`);
+  assert.equal(resolved.config.state_url.cloudy, cdn);
+  assert.deepEqual(root, before);
+
+  // Without the id in the manifest the CDN URL stays in place.
+  assert.equal(scene(root, '/', { localVideos: { has: () => false } }).url, cdn);
+  assert.equal(scene(root, '/', { localVideos: null }).url, cdn);
+  // Plain HTTP CDN URLs are localized too; other shapes are left untouched.
+  const httpUrl = `http://cdn.flixel.com/flixel/${id}.hd.mp4`;
+  assert.equal(
+    scene({ ...source, state_url: { cloudy: httpUrl }, default_url: httpUrl }, '/', { localVideos }).url,
+    `/local/animated-background/${id}.hd.mp4`,
+  );
+  // Only exact Flixel HD URLs for a downloaded id are rewritten.
+  for (const url of [
+    `https://cdn.flixel.com/flixel/${id}.hd.mp4?x=1`,
+    `https://example.com/flixel/${id}.hd.mp4`,
+    `https://cdn.flixel.com/flixel/${id.toUpperCase()}.hd.mp4`,
+    `/local/animated-background/${id}.hd.mp4`,
+    'https://cdn.flixel.com/flixel/other.lh.mp4',
+  ]) {
+    assert.equal(scene({ ...source, state_url: { cloudy: url }, default_url: url }, '/', { localVideos }).url, url);
+  }
+});
+
+test('local rewrite runs after daily selection and works for defaults and lists', () => {
+  const id = 'ypy8bw9fgw1zv2b4htp2';
+  const cdn = `https://cdn.flixel.com/flixel/${id}.hd.mp4`;
+  const remote = 'https://example.com/remote.mp4';
+  const localVideos = { has: value => value === id };
+  const seed = 'cloudy|2026-03-01';
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (31 * hash + seed.charCodeAt(i)) >>> 0;
+  const urls = [cdn, remote];
+  const chosen = urls[hash % urls.length];
+  const root = { ...source, state_url: { cloudy: urls } };
+  const resolved = scene(root, '/', { localVideos });
+  assert.equal(resolved.url, chosen === cdn ? `/local/animated-background/${id}.hd.mp4` : chosen);
+
+  // default_url is localized when a weather entity has no state mapping for its state.
+  const fallback = scene({ ...source, entity: 'weather.other', default_url: cdn }, '/', { localVideos });
+  assert.equal(fallback.url, `/local/animated-background/${id}.hd.mp4`);
+  assert.equal(fallback.kind, 'video');
+});

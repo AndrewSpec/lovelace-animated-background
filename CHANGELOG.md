@@ -6,6 +6,10 @@ own `1.x` versions and does not renumber the original date-tagged releases.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-21
+
+Add-on release; the frontend stays at 2.0.0-beta.1.
+
 ### Added
 
 - Cielo rendering controls: `rain_intensity`, `snow_intensity` and
@@ -13,9 +17,22 @@ own `1.x` versions and does not renumber the original date-tagged releases.
   precipitation and skip shader particle layers; `max_fps` caps the frame rate
   of the selected quality tier. The add-on Dashboard settings form exposes all
   four fields.
+- Add-on **Dashboard settings** pre-fills the default Animated Background video
+  configuration (`default_url` and the per-weather `state_url` map built from
+  `haos/sources.json`) when a dashboard has no video source yet. The user can
+  edit any URL or weather assignment before saving; nothing is written until
+  **Save**.
+- Downloaded videos replace their Flixel CDN URLs automatically: the
+  `video` renderer resolves the configured URL to
+  `/local/animated-background/<video-id>.hd.mp4` whenever the downloader lists
+  that id in `www/animated-background/downloaded.txt`. `update_videos.sh`
+  rewrites that manifest atomically before and after each download.
 
 ### Fixed
 
+- Selecting the `video` renderer on a fresh dashboard no longer leaves a grey
+  background: the defaults are installed from the add-on instead of requiring
+  manually pasted Flixel URLs.
 - Cielo's `quality: auto` watchdog now ignores the first 12 s of startup jank
   and retries animation 20 s after a still-frame fallback, so a tablet no longer
   stays stuck on a still frame after a slow initial load. Software-rendered

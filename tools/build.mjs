@@ -24,6 +24,7 @@ const plugin = [
   moduleFactory('store.mjs', 'createStore'),
   moduleFactory('preview.mjs', 'createPreview'),
   moduleFactory('playback.mjs', 'playMedia'),
+  moduleFactory('local-media.mjs', 'createLocalVideos'),
   read('src', 'animated-background.js')
 ].join('\n\n');
 const notices = [read('LICENSE'), read('vendor/cielo/LICENSE'), read('vendor/cielo/NOTICE.md')]
