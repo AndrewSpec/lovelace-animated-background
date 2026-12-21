@@ -10,6 +10,23 @@ attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `;
 
+// Separable 5-tap Gaussian used to smooth the low-resolution sky target before
+// it is upsampled by the precipitation composite pass. Keeps the sky target at
+// its cheap size while removing the per-pixel ray-march jitter pattern.
+const SKY_BLUR_FRAG = `
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+uniform vec2 uDir;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec4 c = texture2D(uTex, uv) * 0.375;
+  c += (texture2D(uTex, uv + uDir) + texture2D(uTex, uv - uDir)) * 0.25;
+  c += (texture2D(uTex, uv + uDir * 2.0) + texture2D(uTex, uv - uDir * 2.0)) * 0.0625;
+  gl_FragColor = c;
+}
+`;
+
 const SKY_PRECISION = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -83,6 +100,13 @@ uniform float uSeasonMode;
 uniform float uWindEffects;
 uniform float uSnowCover;
 uniform float uHeatShimmer;
+// Inverse reference height used for screen-space precipitation widths. The
+// single-pass shader passes 1/uRes.y; the two-pass renderer passes a CSS-pixel
+// reference so drops stay thin when the sky is rendered at a reduced size.
+uniform float uPx;
+#ifdef COMPOSITE
+uniform sampler2D uSky;
+#endif
 
 // Cloud slab altitude bounds [CB, CT] and maximum raymarch distance in world units.
 const float CB = 1.0;
@@ -487,6 +511,82 @@ float birdGlyph(vec2 uv, float aspect, vec2 pos, float size, float flap) {
   return body * (1.0 - smoothstep(0.7, 1.0, wing));
 }
 
+#ifndef SKY_ONLY
+vec3 precipMix(vec3 col, vec3 c, float a) {
+#ifdef COMPOSITE
+  // The sky target stores tone-mapped linear light, so match that domain for particles.
+  c = softClip(max(c * uExposure, vec3(0.0)));
+#endif
+  return mix(col, c, a);
+}
+
+// Screen-space precipitation in linear light. sp is aspect-corrected screen
+// position and px is the inverse reference height used for drop/flake sizes.
+vec3 addPrecip(vec3 col, vec2 sp, float px) {
+  if (uRain > 0.01 && uRainLayers > 0.5) {
+    float r = rainLayer(sp, 13.0, 2.1, uRain, px, 0.0, 1.6) * 0.6;
+    if (uRainLayers > 1.5) r += rainLayer(sp, 23.0, 2.7, uRain, px, 1.7, 1.2) * 0.42;
+    if (uRainLayers > 2.5) r += rainLayer(sp, 38.0, 3.3, uRain, px, 3.3, 1.0) * 0.3;
+    vec3 rc = mix(uHorizon, vec3(0.9), 0.55) * 0.8 + uAmbTop + vec3(0.6, 0.65, 0.8) * uFlash * 0.5;
+    col = precipMix(col, rc, clamp(r, 0.0, 1.0) * 0.55);
+  }
+  if (uSnow > 0.01 && uSnowLayers > 0.5) {
+    float s = flakeLayer(sp, 6.0, 1.6, uSnow * 0.55, px, 0.0, 3.4, 0.16);
+    if (uSnowLayers > 1.5) s += flakeLayer(sp, 10.0, 1.8, uSnow * 0.6, px, 2.1, 2.4, 0.14) * 0.8;
+    if (uSnowLayers > 2.5) s += flakeLayer(sp, 16.0, 2.0, uSnow * 0.65, px, 4.7, 1.7, 0.12) * 0.6;
+    vec3 sc = clamp(uAmbTop * 2.5 + uLightCol * 0.4, vec3(0.16), vec3(1.0));
+    col = precipMix(col, sc, clamp(s, 0.0, 1.0) * 0.9);
+  }
+  if (uHail > 0.01 && uHailLayers > 0.5) {
+    float g = flakeLayer(sp, 9.0, 9.0, uHail * 0.45, px, 8.0, 2.8, 0.02);
+    if (uHailLayers > 1.5) g += flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
+    vec3 gc = clamp(uAmbTop * 2.8 + uLightCol * 0.5, vec3(0.2), vec3(1.0));
+    col = precipMix(col, gc, clamp(g, 0.0, 1.0) * 0.85);
+  }
+  if (uSeason > 0.01) {
+    if (uSeasonMode < 1.5) {
+      float petal = flakeLayer(sp, 8.0, 0.6, 0.4, px, 12.0, 3.0, 0.55);
+      col = precipMix(col, vec3(1.0, 0.8, 0.88) * (0.6 + 0.4 * (1.0 - uNight)), clamp(petal, 0.0, 1.0) * 0.7 * uSeason);
+    } else if (uSeasonMode < 2.5) {
+      if (uNight > 0.15) {
+        float ff = flakeLayer(sp, 4.5, 0.08, 0.3, px, 14.0, 2.6, 0.6);
+        float tw = 0.45 + 0.55 * sin(uTime * 2.2 + sp.x * 30.0);
+        col += vec3(0.75, 0.95, 0.3) * ff * (0.5 + 0.5 * tw) * uSeason * uNight * 0.9;
+      }
+    } else if (uSeasonMode < 3.5) {
+      float leaf = flakeLayer(sp, 7.0, 1.1, 0.45, px, 16.0, 3.4, 0.4);
+      col = precipMix(col, vec3(0.9, 0.5, 0.22) * (0.55 + 0.45 * (1.0 - uNight)), clamp(leaf, 0.0, 1.0) * 0.75 * uSeason);
+    } else {
+      float dust = flakeLayer(sp, 9.0, 0.7, 0.4, px, 18.0, 2.4, 0.12);
+      col = precipMix(col, vec3(0.92, 0.95, 1.0) * (0.5 + 0.5 * (1.0 - uNight)), clamp(dust, 0.0, 1.0) * 0.7 * uSeason);
+    }
+  }
+  if (uWindowDrops > 0.001) {
+    float wd = windowDrops(sp, uWindowDrops, px);
+    col = precipMix(col, col * 0.8 + uAmbTop * 0.6 + vec3(0.15, 0.17, 0.2) * 0.4, wd * 0.75);
+    if (uFx > 1.5) {
+      float wd2 = windowDrops(sp * vec2(0.65, 0.8) + vec2(3.1, 1.7), uWindowDrops * 0.8, px / 0.75);
+      col = precipMix(col, col * 0.85 + uAmbTop * 0.5, wd2 * 0.45);
+    }
+  }
+  return col;
+}
+#endif
+
+#ifdef COMPOSITE
+// Second pass: upsample the low-resolution tone-mapped sky and draw the
+// precipitation at the output resolution. This is the WebGL 1 path.
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec3 col = texture2D(uSky, uv).rgb;
+  vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
+  col = addPrecip(col, sp, uPx);
+  col = max(col, vec3(0.0));
+  col = pow(col, vec3(1.0 / 2.2));
+  col += (hash12(gl_FragCoord.xy + fract(uTime) * 17.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+#else
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   float azB = (uv.x - 0.5) * uHfov;
@@ -760,60 +860,22 @@ void main() {
     col += (hz - col) * hb * 0.05 * (noise1(azB * 30.0 + hh * 60.0 + uTime * 2.0) - 0.5);
   }
 
+#ifndef SKY_ONLY
   vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
-  float px = 1.0 / uRes.y;
-  if (uRain > 0.01 && uRainLayers > 0.5) {
-    float r = rainLayer(sp, 13.0, 2.1, uRain, px, 0.0, 1.6) * 0.6;
-    if (uRainLayers > 1.5) r += rainLayer(sp, 23.0, 2.7, uRain, px, 1.7, 1.2) * 0.42;
-    if (uRainLayers > 2.5) r += rainLayer(sp, 38.0, 3.3, uRain, px, 3.3, 1.0) * 0.3;
-    vec3 rc = mix(uHorizon, vec3(0.9), 0.55) * 0.8 + uAmbTop + vec3(0.6, 0.65, 0.8) * uFlash * 0.5;
-    col = mix(col, rc, clamp(r, 0.0, 1.0) * 0.55);
-  }
-  if (uSnow > 0.01 && uSnowLayers > 0.5) {
-    float s = flakeLayer(sp, 6.0, 1.6, uSnow * 0.55, px, 0.0, 3.4, 0.16);
-    if (uSnowLayers > 1.5) s += flakeLayer(sp, 10.0, 1.8, uSnow * 0.6, px, 2.1, 2.4, 0.14) * 0.8;
-    if (uSnowLayers > 2.5) s += flakeLayer(sp, 16.0, 2.0, uSnow * 0.65, px, 4.7, 1.7, 0.12) * 0.6;
-    vec3 sc = clamp(uAmbTop * 2.5 + uLightCol * 0.4, vec3(0.16), vec3(1.0));
-    col = mix(col, sc, clamp(s, 0.0, 1.0) * 0.9);
-  }
-  if (uHail > 0.01 && uHailLayers > 0.5) {
-    float g = flakeLayer(sp, 9.0, 9.0, uHail * 0.45, px, 8.0, 2.8, 0.02);
-    if (uHailLayers > 1.5) g += flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
-    vec3 gc = clamp(uAmbTop * 2.8 + uLightCol * 0.5, vec3(0.2), vec3(1.0));
-    col = mix(col, gc, clamp(g, 0.0, 1.0) * 0.85);
-  }
-  if (uSeason > 0.01) {
-    if (uSeasonMode < 1.5) {
-      float petal = flakeLayer(sp, 8.0, 0.6, 0.4, px, 12.0, 3.0, 0.55);
-      col = mix(col, vec3(1.0, 0.8, 0.88) * (0.6 + 0.4 * (1.0 - uNight)), clamp(petal, 0.0, 1.0) * 0.7 * uSeason);
-    } else if (uSeasonMode < 2.5) {
-      if (uNight > 0.15) {
-        float ff = flakeLayer(sp, 4.5, 0.08, 0.3, px, 14.0, 2.6, 0.6);
-        float tw = 0.45 + 0.55 * sin(uTime * 2.2 + sp.x * 30.0);
-        col += vec3(0.75, 0.95, 0.3) * ff * (0.5 + 0.5 * tw) * uSeason * uNight * 0.9;
-      }
-    } else if (uSeasonMode < 3.5) {
-      float leaf = flakeLayer(sp, 7.0, 1.1, 0.45, px, 16.0, 3.4, 0.4);
-      col = mix(col, vec3(0.9, 0.5, 0.22) * (0.55 + 0.45 * (1.0 - uNight)), clamp(leaf, 0.0, 1.0) * 0.75 * uSeason);
-    } else {
-      float dust = flakeLayer(sp, 9.0, 0.7, 0.4, px, 18.0, 2.4, 0.12);
-      col = mix(col, vec3(0.92, 0.95, 1.0) * (0.5 + 0.5 * (1.0 - uNight)), clamp(dust, 0.0, 1.0) * 0.7 * uSeason);
-    }
-  }
-  if (uWindowDrops > 0.001) {
-    float wd = windowDrops(sp, uWindowDrops, px);
-    col = mix(col, col * 0.8 + uAmbTop * 0.6 + vec3(0.15, 0.17, 0.2) * 0.4, wd * 0.75);
-    if (uFx > 1.5) {
-      float wd2 = windowDrops(sp * vec2(0.65, 0.8) + vec2(3.1, 1.7), uWindowDrops * 0.8, px / 0.75);
-      col = mix(col, col * 0.85 + uAmbTop * 0.5, wd2 * 0.45);
-    }
-  }
+  col = addPrecip(col, sp, uPx);
+#endif
 
   // Exposure, soft highlight roll-off, gamma encoding, and 8-bit dithering to reduce banding.
   col *= uExposure;
   col = softClip(max(col, vec3(0.0)));
+#ifdef SKY_ONLY
+  // Linear-light sky target for the precipitation composite pass.
+  gl_FragColor = vec4(col, 1.0);
+#else
   col = pow(col, vec3(1.0 / 2.2));
   col += (hash12(gl_FragCoord.xy + fract(uTime) * 17.0) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
+#endif
 }
+#endif
 `;

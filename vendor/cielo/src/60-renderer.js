@@ -4,13 +4,36 @@
 // reduced-resolution volumetric cloud pass in an RGBA16F history buffer before compositing.
 
 const QUALITY = {
-  lite: { scale: 0.25, steps: 12, light: 1, fps: 15, dpr: 1, fx: 1 },
-  low: { scale: 0.34, steps: 16, light: 2, fps: 24, fx: 2 },
+  lite: { scale: 0.25, steps: 12, light: 1, fps: 15, dpr: 1, fx: 1, out: { dpr: 1, maxPx: 800000 } },
+  low: { scale: 0.34, steps: 16, light: 2, fps: 24, fx: 2, out: { dpr: 1, maxPx: 800000 } },
   medium: { scale: 0.5, steps: 26, light: 3, fps: 30, fx: 3 },
   high: { scale: 0.72, steps: 40, light: 4, fps: 60, fx: 4 },
   // cloud: cloud pass pixels per CSS pixel, whatever the screen density, up to maxCloudPx.
   cinema: { scale: 1, steps: 48, light: 5, fps: 30, dpr: 1.5, cloud: 0.75, maxCloudPx: 520000, fx: 5 },
 };
+
+// Chooses the low-resolution sky target and, for tiers with `out`, the output
+// resolution of the precipitation composite pass. Exported only to the test
+// harness through the vm wrapper in tests.
+function resolveSizes(q, cssW, cssH, dpr) {
+  const skyDpr = Math.min(dpr, q.dpr || 2);
+  const skyW = Math.max(1, Math.round(cssW * skyDpr * q.scale));
+  const skyH = Math.max(1, Math.round(cssH * skyDpr * q.scale));
+  if (!q.out) {
+    return { skyW, skyH, outW: skyW, outH: skyH, split: false, px: 1 / skyH };
+  }
+  const outDpr = Math.min(dpr, q.out.dpr || 1);
+  let outW = Math.max(1, Math.round(cssW * outDpr));
+  let outH = Math.max(1, Math.round(cssH * outDpr));
+  if (outW * outH > q.out.maxPx) {
+    const k = Math.sqrt(q.out.maxPx / (outW * outH));
+    outW = Math.max(1, Math.round(outW * k));
+    outH = Math.max(1, Math.round(outH * k));
+  }
+  // Particle sizes follow CSS pixels, with a floor of one output pixel so the
+  // thinnest layer does not alias away when the pixel budget shrinks the pass.
+  return { skyW, skyH, outW, outH, split: true, px: 1 / Math.min(cssH, outH) };
+}
 
 // Temporal blend factor for cinema cloud history (0.86 corresponds to ~7-frame exponential decay).
 const CLOUD_HISTORY = 0.86;
@@ -98,6 +121,17 @@ class SkyRenderer {
     this.cinemaOK = this.gl2 && !this.software && !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     this.program = null;
     this.cloud = null;
+    this.skyProgram = null;
+    this.compProgram = null;
+    this.blurProgram = null;
+    this.skyTex = null;
+    this.skyFbo = null;
+    this.blurTex = null;
+    this.blurFbo = null;
+    this.skyW = this.skyH = 0;
+    this.split = false;
+    this._splitUnsupported = false;
+    this.px = 0;
     this.shapeTex = this.detailTex = null;
     this.fbo = null;
     this.hist = null;
@@ -173,11 +207,41 @@ class SkyRenderer {
       this.failed = true;
       return;
     }
+    // Tiers with `out` run a reduced-resolution sky pass and a full-resolution
+    // precipitation composite. Both programs use the same shader source with a
+    // define selecting the pass; if either fails to compile, keep the legacy
+    // single pass for this context.
+    let sky = null;
+    let comp = null;
+    let blur = null;
+    if (q.out && !this._splitUnsupported) {
+      sky = this._program(SKY_VERT, defines + "#define SKY_ONLY\n" + SKY_FRAG);
+      comp = sky ? this._program(SKY_VERT, defines + "#define COMPOSITE\n" + SKY_FRAG) : null;
+      blur = comp ? this._program(SKY_VERT, SKY_BLUR_FRAG) : null;
+      if (!sky || !comp) {
+        if (sky) gl.deleteProgram(sky.prog);
+        if (comp) gl.deleteProgram(comp.prog);
+        if (blur) gl.deleteProgram(blur.prog);
+        sky = comp = blur = null;
+        this._splitUnsupported = true;
+        console.warn("Cielo: precipitation composite shader unavailable, using single pass");
+      }
+    }
     if (this.program) gl.deleteProgram(this.program);
     if (this.cloud) gl.deleteProgram(this.cloud.prog);
+    if (this.skyProgram) gl.deleteProgram(this.skyProgram);
+    if (this.compProgram) gl.deleteProgram(this.compProgram);
+    if (this.blurProgram) gl.deleteProgram(this.blurProgram);
     this.program = main.prog;
     this.u = main.u;
     this.cloud = cloud;
+    this.skyProgram = sky ? sky.prog : null;
+    this.skyU = sky ? sky.u : null;
+    this.compProgram = comp ? comp.prog : null;
+    this.compU = comp ? comp.u : null;
+    this.blurProgram = blur ? blur.prog : null;
+    this.blurU = blur ? blur.u : null;
+    this.split = !!sky;
     this._reset = true;
     if (!cloud) this._dropHistory();
   }
@@ -330,23 +394,105 @@ class SkyRenderer {
   resize(cssW, cssH) {
     if (this.failed) return;
     const q = QUALITY[this.quality] || QUALITY.medium;
-    const dpr = Math.min(window.devicePixelRatio || 1, q.dpr || 2);
-    const w = Math.max(1, Math.round(cssW * dpr * q.scale));
-    const h = Math.max(1, Math.round(cssH * dpr * q.scale));
+    const size = resolveSizes(q, cssW, cssH, window.devicePixelRatio || 1);
     this.cssW = cssW;
     this.cssH = cssH;
+    let w = size.skyW;
+    let h = size.skyH;
+    this.px = 1 / h;
+    if (size.split && this.split) {
+      if (this._sizeSky(size.skyW, size.skyH)) {
+        w = size.outW;
+        h = size.outH;
+        this.px = size.px;
+      } else {
+        // A complete WebGL 1 framebuffer is required for the two-pass path.
+        // Without one, keep the legacy single pass at the sky resolution.
+        this.split = false;
+        this._splitUnsupported = true;
+        const gl = this.gl;
+        if (gl) {
+          if (this.skyProgram) gl.deleteProgram(this.skyProgram);
+          if (this.compProgram) gl.deleteProgram(this.compProgram);
+          if (this.blurProgram) gl.deleteProgram(this.blurProgram);
+        }
+        this.skyProgram = this.compProgram = this.blurProgram = null;
+        this.skyU = this.compU = this.blurU = null;
+      }
+    }
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
     }
   }
 
-  _uniforms(u, s, v, w, h) {
+  _dropSky() {
+    const gl = this.gl;
+    if (gl) {
+      if (this.skyTex) gl.deleteTexture(this.skyTex);
+      if (this.blurTex) gl.deleteTexture(this.blurTex);
+      if (this.skyFbo) gl.deleteFramebuffer(this.skyFbo);
+      if (this.blurFbo) gl.deleteFramebuffer(this.blurFbo);
+    }
+    this.skyTex = this.blurTex = null;
+    this.skyFbo = this.blurFbo = null;
+    this.skyW = this.skyH = 0;
+  }
+
+  _sizeSky(w, h) {
+    if (this.skyFbo && this.skyTex && this.blurFbo && this.blurTex && this.skyW === w && this.skyH === h) return true;
+    const gl = this.gl;
+    if (!gl) return false;
+    this._dropSky();
+    const make = () => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (!ok) {
+        gl.deleteFramebuffer(fbo);
+        gl.deleteTexture(tex);
+        return null;
+      }
+      return { tex, fbo };
+    };
+    const a = make();
+    const b = a ? make() : null;
+    if (!a || !b) {
+      if (a) {
+        gl.deleteTexture(a.tex);
+        gl.deleteFramebuffer(a.fbo);
+      }
+      if (b) {
+        gl.deleteTexture(b.tex);
+        gl.deleteFramebuffer(b.fbo);
+      }
+      return false;
+    }
+    this.skyTex = a.tex;
+    this.skyFbo = a.fbo;
+    this.blurTex = b.tex;
+    this.blurFbo = b.fbo;
+    this.skyW = w;
+    this.skyH = h;
+    return true;
+  }
+
+  _uniforms(u, s, v, w, h, px) {
     const gl = this.gl;
     const f1 = (name, x) => u[name] && gl.uniform1f(u[name], x);
     const f2 = (name, x, y) => u[name] && gl.uniform2f(u[name], x, y);
     const f3 = (name, a) => u[name] && gl.uniform3f(u[name], a[0], a[1], a[2]);
     f2("uRes", w, h);
+    f1("uPx", px === undefined ? 1 / h : px);
     f1("uTime", v.time);
     for (const k of SKY_VEC3) f3(`u${k[0].toUpperCase()}${k.slice(1)}`, s[k]);
     for (const k of SKY_FLOAT) f1(`u${k[0].toUpperCase()}${k.slice(1)}`, s[k]);
@@ -459,6 +605,52 @@ class SkyRenderer {
     this._prevSky = { cover: s.cover, dark: s.dark, sunAlt: Math.asin(clamp(s.sunDir[1], -1, 1)) };
   }
 
+  _drawSplit(s, v, w, h) {
+    const gl = this.gl;
+    // Pass 1: low-resolution sky into the offscreen target.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.skyFbo);
+    gl.viewport(0, 0, this.skyW, this.skyH);
+    gl.useProgram(this.skyProgram);
+    this._bindQuad();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    if (this.skyU.uNoise) gl.uniform1i(this.skyU.uNoise, 0);
+    this._uniforms(this.skyU, s, v, this.skyW, this.skyH);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Pass 2-3: separable Gaussian over the sky target. This smooths the
+    // low-resolution raymarch jitter before the composite upsamples it.
+    if (this.blurProgram && this.blurFbo && this.blurTex) {
+      gl.useProgram(this.blurProgram);
+      this._bindQuad();
+      gl.viewport(0, 0, this.skyW, this.skyH);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.skyTex);
+      if (this.blurU.uTex) gl.uniform1i(this.blurU.uTex, 0);
+      if (this.blurU.uRes) gl.uniform2f(this.blurU.uRes, this.skyW, this.skyH);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.blurFbo);
+      if (this.blurU.uDir) gl.uniform2f(this.blurU.uDir, 1 / this.skyW, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.skyFbo);
+      gl.bindTexture(gl.TEXTURE_2D, this.blurTex);
+      if (this.blurU.uDir) gl.uniform2f(this.blurU.uDir, 0, 1 / this.skyH);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    // Pass 4: composite precipitation at the output resolution.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.compProgram);
+    this._bindQuad();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.skyTex);
+    if (this.compU.uSky) gl.uniform1i(this.compU.uSky, 0);
+    this._uniforms(this.compU, s, v, w, h, this.px);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
   // Uploads smoothed sky state `s` and per-frame view/animation state `v`, then renders.
   draw(s, v) {
     const gl = this.gl;
@@ -467,6 +659,10 @@ class SkyRenderer {
     const h = this.canvas.height;
     if (this.cloud && this._drawClouds(s, v, w, h) === false) {
       if (this.failed || !this.program) return;
+    }
+    if (this.split && this.skyProgram && this.compProgram && this.skyFbo && this.skyTex) {
+      this._drawSplit(s, v, w, h);
+      return;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
@@ -494,6 +690,10 @@ class SkyRenderer {
     if (gl && !gl.isContextLost()) {
       if (this.program) gl.deleteProgram(this.program);
       if (this.cloud) gl.deleteProgram(this.cloud.prog);
+      if (this.skyProgram) gl.deleteProgram(this.skyProgram);
+      if (this.compProgram) gl.deleteProgram(this.compProgram);
+      if (this.blurProgram) gl.deleteProgram(this.blurProgram);
+      this._dropSky();
       if (this.texture) gl.deleteTexture(this.texture);
       if (this.shapeTex) gl.deleteTexture(this.shapeTex);
       if (this.detailTex) gl.deleteTexture(this.detailTex);

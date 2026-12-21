@@ -14,7 +14,7 @@ const cieloSource = fs.readdirSync(cieloDir)
     // Expose the internal quality table and renderer class to the test without
     // adding any production hook.
     return name === '60-renderer.js'
-      ? source + '\nglobalThis.__cieloTest = { QUALITY, SkyRenderer };\n'
+      ? source + '\nglobalThis.__cieloTest = { QUALITY, SkyRenderer, resolveSizes };\n'
       : name === '90-card.js'
         ? source + '\nglobalThis.__cieloTest.PERF_WARMUP_MS = PERF_WARMUP_MS;\nglobalThis.__cieloTest.PERF_RETRY_MS = PERF_RETRY_MS;\n'
         : source;
@@ -76,6 +76,7 @@ function setup({ coarse = false, userAgent = 'Mozilla/5.0 (X11; Linux x86_64)', 
     Background: defined.get('cielo-sky-background'),
     QUALITY: ctx.__cieloTest.QUALITY,
     SkyRenderer: ctx.__cieloTest.SkyRenderer,
+    resolveSizes: ctx.__cieloTest.resolveSizes,
     PERF_WARMUP_MS: ctx.__cieloTest.PERF_WARMUP_MS,
     PERF_RETRY_MS: ctx.__cieloTest.PERF_RETRY_MS,
     timers: fakeTimers ? { advance: advanceTimers, pending: () => timers.slice() } : null
@@ -125,8 +126,18 @@ test('explicit quality lite is accepted and the lite preset caps DPR at 1', () =
   assert.equal(QUALITY.medium.dpr, undefined);
 });
 
-test('lite renders 480x300 on a 1920x1200 HiDPI screen and medium stays 1920x1200', () => {
-  const { SkyRenderer } = setup({ dpr: 2 });
+test('lite and low keep a 480x300-class sky while rendering precipitation at output resolution', () => {
+  const { SkyRenderer, QUALITY, resolveSizes } = setup({ dpr: 2 });
+  const plain = value => ({ ...value });
+  const lite = plain(resolveSizes(QUALITY.lite, 1920, 1200, 2));
+  assert.deepEqual(lite, { skyW: 480, skyH: 300, outW: 1131, outH: 707, split: true, px: 1 / 707 });
+  const low = plain(resolveSizes(QUALITY.low, 1920, 1200, 2));
+  assert.deepEqual(low, { skyW: 1306, skyH: 816, outW: 1131, outH: 707, split: true, px: 1 / 707 });
+  const liteDpr1 = plain(resolveSizes(QUALITY.lite, 1280, 800, 1));
+  assert.deepEqual(liteDpr1, { skyW: 320, skyH: 200, outW: 1131, outH: 707, split: true, px: 1 / 707 });
+  const medium = plain(resolveSizes(QUALITY.medium, 1920, 1200, 2));
+  assert.deepEqual(medium, { skyW: 1920, skyH: 1200, outW: 1920, outH: 1200, split: false, px: 1 / 1200 });
+
   function resize(quality) {
     const r = Object.create(SkyRenderer.prototype);
     r.failed = false;
@@ -134,11 +145,25 @@ test('lite renders 480x300 on a 1920x1200 HiDPI screen and medium stays 1920x120
     r.canvas = { width: 0, height: 0 };
     r.cssW = 0;
     r.cssH = 0;
+    r.px = 0;
+    r.split = quality === 'lite' || quality === 'low';
+    r._sizeSky = () => true;
+    r._splitUnsupported = false;
     SkyRenderer.prototype.resize.call(r, 1920, 1200);
-    return r.canvas;
+    return { width: r.canvas.width, height: r.canvas.height, px: r.px, split: r.split };
   }
-  assert.deepEqual(resize('lite'), { width: 480, height: 300 });
-  assert.deepEqual(resize('medium'), { width: 1920, height: 1200 });
+  assert.deepEqual(resize('lite'), { width: 1131, height: 707, px: 1 / 707, split: true });
+  assert.deepEqual(resize('medium'), { width: 1920, height: 1200, px: 1 / 1200, split: false });
+});
+
+test('the precipitation composite shader and uniforms are present', () => {
+  const shader = fs.readFileSync(path.join(cieloDir, '50-shader.js'), 'utf8');
+  assert.match(shader, /#ifndef SKY_ONLY/);
+  assert.match(shader, /#ifdef COMPOSITE/);
+  assert.match(shader, /uniform sampler2D uSky/);
+  assert.match(shader, /uniform float uPx/);
+  assert.match(shader, /const SKY_BLUR_FRAG/);
+  assert.match(shader, /uniform vec2 uDir/);
 });
 
 test('auto chooses lite on a touch tablet and keeps desktop selection unchanged', () => {
@@ -210,10 +235,11 @@ test('precipitation layer counts are uploaded as shader uniforms', () => {
   };
   const renderer = Object.create(SkyRenderer.prototype);
   renderer.gl = gl;
-  const u = { uRainLayers: 'uRainLayers', uSnowLayers: 'uSnowLayers', uHailLayers: 'uHailLayers' };
+  const u = { uPx: 'uPx', uRainLayers: 'uRainLayers', uSnowLayers: 'uSnowLayers', uHailLayers: 'uHailLayers' };
   const s = {};
   const v = { time: 0, wind: [0, 0], flash: 0, flashAz: 0, bolt: 0, boltSeed: 0, hfov: 2, hMin: -0.5, hMax: 0.6, front: 0, par: [0, 0], scenery: 1 };
   SkyRenderer.prototype._uniforms.call(renderer, u, s, v, 320, 200);
+  assert.equal(calls.uPx, 1 / 200);
   assert.equal(calls.uRainLayers, 3);
   assert.equal(calls.uSnowLayers, 3);
   assert.equal(calls.uHailLayers, 2);
