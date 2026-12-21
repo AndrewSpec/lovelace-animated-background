@@ -2299,12 +2299,12 @@ const SKY_FOREGROUND_FRAG = `
       } else if (uSurface > 6.5) {
         g = mix(g, vec3(0.55, 0.47, 0.24) * lightK * uSceneTint, 0.75);
         float swayG = sin(azB * 30.0 + uTime * 1.4 + hh * 20.0) * 0.5 + 0.5;
-        g += vec3(0.03, 0.03, 0.01) * (swayG - 0.5) * (0.5 + uWindEffects);
+        g *= 1.0 + 0.12 * (swayG - 0.5) * (0.5 + uWindEffects);
         g *= mix(vec3(1.0), seasonTint, 0.5);
       } else {
         g *= mix(vec3(1.0), seasonTint, 0.7);
         float swayG = noise1(azB * 40.0 + uTime * 1.1) * sin(azB * 60.0 + uTime * 0.9);
-        g += vec3(0.02, 0.03, 0.01) * (swayG - 0.25) * (0.3 + uWindEffects);
+        g *= 1.0 + 0.12 * (swayG - 0.25) * (0.3 + uWindEffects);
       }
 ${SKY_SNOW_COVER_FRAG}
 ${SKY_PUDDLES_FRAG}

@@ -164,6 +164,14 @@ test('the precipitation composite shader and uniforms are present', () => {
   assert.match(shader, /uniform vec2 uDir/);
 });
 
+test('foreground ground sway is relative so dark ground has no bright vertical bands', () => {
+  const shader = readShaderSource();
+  assert.match(shader, /g \*= 1\.0 \+ 0\.12 \* \(swayG - 0\.25\)/);
+  assert.match(shader, /g \*= 1\.0 \+ 0\.12 \* \(swayG - 0\.5\)/);
+  assert.doesNotMatch(shader, /g \+= vec3\(0\.02, 0\.03, 0\.01\)/);
+  assert.doesNotMatch(shader, /g \+= vec3\(0\.03, 0\.03, 0\.01\)/);
+});
+
 test('auto chooses lite on a touch tablet and keeps desktop selection unchanged', () => {
   const tablet = setup({ coarse: true, userAgent: 'Mozilla/5.0 (Linux; Android 12; Lenovo TB125FU) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' });
   const mobile = backgroundObject(tablet.Background, 'auto');

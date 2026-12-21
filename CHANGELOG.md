@@ -23,6 +23,9 @@ own `1.x` versions and does not renumber the original date-tagged releases.
 ### Fixed
 - Meteors now render in the Cielo sky. The shader declared `uMeteor` while
   the renderer uploaded `uMeteors`, so the uniform was always zero.
+- Cielo ground sway no longer adds bright vertical bands across the foreground
+  strip. The grass and savanna modulation is relative to the ground colour, so
+  night ground stays dark instead of showing high-contrast stripes.
 
 ## [2.0.0-beta.2] - 2026-12-21
 Frontend release; the companion add-on is 1.8.0.
