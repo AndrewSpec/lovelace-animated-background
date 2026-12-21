@@ -202,6 +202,69 @@ function buildSkyTarget(o) {
   var wl = Math.sqrt(side * side + ahead * ahead);
   var windDir = [side / wl, ahead / wl];
 
+  // Atmospheric and scene effects: weather-driven auto triggers, capped by the
+  // configured level (light/medium/heavy) and fully disabled by "off".
+  var sunVis = smooth(-2, 0.5, altDeg);
+  var moonVis = smooth(-1, 3, moonAltDeg) * (0.3 + 0.7 * nightF);
+  var e = o.effects || {};
+  var capFx = function (raw, auto) {
+    if (raw === false || raw === "off") return 0;
+    if (raw === undefined || raw === "auto" || raw === true) return auto;
+    if (raw === "light") return Math.min(auto, 0.35);
+    if (raw === "medium") return Math.min(auto, 0.65);
+    if (raw === "heavy") return Math.min(auto, 1);
+    return 0;
+  };
+  var tempK = o.tempC === undefined ? 0.6 : clamp(0.35 + 0.65 * smooth(12, -6, o.tempC), 0, 1);
+  var auroraAuto = nightF * smooth(0.6, 0.25, cover) * (wet < 0.02 ? 1 : 0.15) * tempK;
+  var meteorAuto = nightF * (1 - smooth(0.15, 0.45, cover)) * (wet < 0.05 ? 1 : 0.2) * 0.7;
+  var rainbowAuto =
+    smooth(0, 5, altDeg) * (1 - smooth(32, 45, altDeg)) *
+    clamp(rain * 1.5, 0, 1) * (1 - 0.65 * cover) * (1 - 0.6 * c.fog);
+  var thinCloud = smooth(0.08, 0.4, cover) * (1 - smooth(0.75, 0.98, cover));
+  var haloAuto =
+    Math.max(sunVis, moonVis * 0.6) * clamp(0.15 + 0.85 * thinCloud + 0.6 * c.fog, 0, 1) *
+    (1 - 0.6 * overcast);
+  var birdsAuto = dayF * (wet < 0.12 ? 1 : 0.15) * (1 - smooth(0.82, 1, cover)) * 0.85;
+  var puddleAuto = clamp(rain * 1.2 + hail + snow * 0.5 + (wet > 0.02 ? 0.25 : 0), 0, 1);
+  var dropsAuto = smooth(0.45, 0.9, Math.max(rain, hail));
+  var humK = o.humidity === undefined ? 0 : smooth(78, 98, o.humidity) * 0.7;
+  var spread = o.dewC !== undefined && o.tempC !== undefined ? o.tempC - o.dewC : undefined;
+  var dewK = spread === undefined ? 0 : smooth(2.5, 0.2, spread) * 0.8;
+  var morning = smooth(-2, 4, altDeg) * (1 - smooth(12, 22, altDeg)) * 0.55;
+  var mistAuto = clamp(
+    Math.max(c.fog * 1.15, humK + dewK * 0.5, morning * (0.4 + 0.6 * (1 - overcast)),
+      rain * 0.3 + 0.15 * (cover > 0.6 ? 1 : 0)),
+    0, 1,
+  );
+  var windAuto = smooth(4.5, 11, windMs);
+  var snowCoverAuto = clamp(
+    snow * 1.2 + (snowGround ? 0.5 : 0) +
+      (o.tempC !== undefined && o.tempC < -2 && cover > 0.55 ? 0.25 : 0),
+    0, 1,
+  );
+  var heatAuto =
+    dayF * smooth(28, 34, o.tempC === undefined ? 15 : o.tempC) *
+    (1 - smooth(0.35, 0.7, cover)) * (wet < 0.05 ? 1 : 0.1) * (1 - c.fog);
+  var seasonAuto = seasonInfo(o.t, o.lat);
+  var seasonRaw = e.season;
+  var seasonVal;
+  var seasonMode;
+  if (seasonRaw === false || seasonRaw === "off") {
+    seasonVal = 0;
+    seasonMode = seasonAuto.mode;
+  } else if (seasonRaw === undefined || seasonRaw === "auto" || seasonRaw === true) {
+    seasonVal = 1;
+    seasonMode = seasonAuto.mode;
+  } else if (seasonRaw === "spring" || seasonRaw === "summer" || seasonRaw === "autumn" || seasonRaw === "winter") {
+    seasonVal = 1;
+    seasonMode = { spring: 1, summer: 2, autumn: 3, winter: 4 }[seasonRaw];
+  } else {
+    seasonVal = 0;
+    seasonMode = seasonAuto.mode;
+  }
+  var cloudType = overcast > 0.6 || c.fog > 0.6 ? 1 : cover > 0.15 && cover < 0.45 ? 2 : 0;
+
   return {
     sunDir: sunDir,
     moonDir: moonDir,
@@ -215,8 +278,8 @@ function buildSkyTarget(o) {
     ambBot: ambBot,
     ridge: ridge,
     sunset: P.sunsetK * (1 - 0.7 * overcast),
-    sunVis: smooth(-2, 0.5, altDeg),
-    moonVis: smooth(-1, 3, moonAltDeg) * (0.3 + 0.7 * nightF),
+    sunVis: sunVis,
+    moonVis: moonVis,
     moonPhase: phaseAngle,
     moonFrac: ill.fraction,
     night: smooth(-4, -13, altDeg) * (1 - 0.8 * c.fog),
@@ -233,9 +296,27 @@ function buildSkyTarget(o) {
     windSpeed: 0.05 + Math.min(windMs, 20) * 0.014,
     slant: -Math.sin(rel) * Math.min(windMs / 14, 1) * 0.35,
     altDeg: altDeg,
+    aurora: capFx(e.aurora, auroraAuto),
+    meteors: capFx(e.meteors, meteorAuto),
+    rainbow: capFx(e.rainbow, rainbowAuto),
+    halo: capFx(e.halo, haloAuto),
+    birds: capFx(e.birds, birdsAuto),
+    puddles: capFx(e.puddles, puddleAuto),
+    windowDrops: capFx(e.window_drops, dropsAuto),
+    mist: capFx(e.mist, mistAuto),
+    season: seasonVal,
+    seasonMode: seasonMode,
+    windEffects: capFx(e.wind_effects, windAuto),
+    snowCover: capFx(e.snow_cover, snowCoverAuto),
+    heatShimmer: capFx(e.heat_shimmer, heatAuto),
+    cloudType: cloudType,
   };
 }
 
 // Target keys interpolated per frame by the card renderer.
 var SKY_VEC3 = ["sunDir", "moonDir", "lightDir", "lightCol", "sunCol", "zenith", "horizon", "glow", "ambTop", "ambBot", "ridge"];
-var SKY_FLOAT = ["sunset", "sunVis", "moonVis", "moonFrac", "night", "cover", "dark", "rain", "snow", "hail", "fog", "haze", "exposure"];
+var SKY_FLOAT = [
+  "sunset", "sunVis", "moonVis", "moonFrac", "night", "cover", "dark", "rain", "snow", "hail",
+  "fog", "haze", "exposure", "aurora", "meteors", "rainbow", "halo", "birds", "puddles",
+  "windowDrops", "mist", "season", "seasonMode", "windEffects", "snowCover", "heatShimmer", "cloudType",
+];

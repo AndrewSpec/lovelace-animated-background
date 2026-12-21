@@ -63,6 +63,26 @@ uniform float uHMax;
 uniform float uFront;
 uniform vec2 uPar;
 uniform float uScenery;
+uniform vec4 uLayerA[4];
+uniform vec4 uLayerB[4];
+uniform float uLayerCount;
+uniform float uSurface;
+uniform vec3 uSceneTint;
+uniform float uFx;
+uniform float uCloudType;
+uniform float uAurora;
+uniform float uMeteor;
+uniform float uRainbow;
+uniform float uHalo;
+uniform float uBirds;
+uniform float uPuddles;
+uniform float uWindowDrops;
+uniform float uMist;
+uniform float uSeason;
+uniform float uSeasonMode;
+uniform float uWindEffects;
+uniform float uSnowCover;
+uniform float uHeatShimmer;
 
 // Cloud slab altitude bounds [CB, CT] and maximum raymarch distance in world units.
 const float CB = 1.0;
@@ -115,6 +135,50 @@ float terrain(float x, float ridged) {
   return s / 0.96875;
 }
 
+// Scene layer silhouettes. Every kind returns 0..1 and is evaluated in a fixed
+// four-slot loop so switching scenery only changes uniforms.
+float duneShape(float x) {
+  float n = terrain(x, 0.0);
+  return clamp(0.55 * n + 0.45 * (0.5 + 0.5 * sin(x * 2.1 + n * 5.0)), 0.0, 1.0);
+}
+float mesaShape(float x) {
+  float m = terrain(x, 0.5);
+  float t = floor(m * 5.0) / 5.0;
+  return clamp(mix(t, m, 0.3) + 0.08 * sin(x * 3.0 + m * 2.0), 0.0, 1.0);
+}
+float coniferShape(float x) {
+  float n = terrain(x, 0.4);
+  float cell = floor(x * 4.0);
+  float f = fract(x * 4.0);
+  float cone = 1.0 - abs(f * 2.0 - 1.0);
+  float h = 0.55 + 0.45 * hash11(cell + 3.1);
+  float spike = cone * h * (0.7 + 0.3 * hash11(cell + 8.7));
+  return clamp(0.22 + 0.55 * n + 0.23 * spike, 0.0, 1.0);
+}
+float cityShape(float x) {
+  float cell = floor(x * 3.0);
+  float f = fract(x * 3.0);
+  float h = 0.35 + 0.65 * hash11(cell * 1.7 + 4.0);
+  float roof = smoothstep(0.0, 0.08, f) * (1.0 - smoothstep(0.92, 1.0, f));
+  return clamp(h * roof + 0.06 * noise1(x * 18.0), 0.0, 1.0);
+}
+float acaciaShape(float x) {
+  float cell = floor(x * 2.4);
+  float f = fract(x * 2.4) - 0.5;
+  float h = 0.45 + 0.4 * hash11(cell + 5.2);
+  float trunk = (1.0 - smoothstep(0.03, 0.07, abs(f))) * 0.45;
+  float canopy = (1.0 - smoothstep(0.08, 0.42, abs(f))) * (0.85 - 0.5 * f * f) * h;
+  return clamp(max(trunk, canopy) + 0.08 * noise1(x * 9.0), 0.0, 1.0);
+}
+float layerShape(float x, float kind, float ridged) {
+  if (kind < 0.5) return terrain(x, ridged);
+  if (kind < 1.5) return duneShape(x);
+  if (kind < 2.5) return mesaShape(x);
+  if (kind < 3.5) return coniferShape(x);
+  if (kind < 4.5) return cityShape(x);
+  return acaciaShape(x);
+}
+
 // Guarded 2D normalization that avoids NaN on degenerate zero-length horizontal projections.
 vec2 safeNorm2(vec2 v) {
   float l = length(v);
@@ -126,6 +190,12 @@ float hg(float mu, float g) {
   float g2 = g * g;
   float denom = max(1.0 + g2 - 2.0 * g * clamp(mu, -1.0, 1.0), 1e-4);
   return (1.0 - g2) / (denom * sqrt(denom));
+}
+
+// Gaussian bump used by halo/rainbow arcs (safe for negative offsets).
+float gauss(float x, float c, float w) {
+  float t = (x - c) / w;
+  return exp(-t * t);
 }
 
 // Exponential shoulder compressor above 0.8 linear to prevent harsh highlight clipping.
@@ -222,11 +292,14 @@ float density(vec3 p, float detail) {
   float h = (p.y - CB) / (CT - CB);
   if (h <= 0.0 || h >= 1.0) return 0.0;
   vec3 q = p * 0.45;
+  if (uCloudType > 1.5) { q.x *= 0.35; q.z *= 1.8; }
   q.xz += uWind;
   q.y -= uTime * 0.01;
   float n = cloudField(q);
   float thr = mix(0.8, 0.27, uCover);
   float top = mix(0.6, 1.0, uCover * uCover);
+  if (uCloudType > 0.5 && uCloudType < 1.5) { top *= 0.55; thr = mix(0.65, 0.3, uCover); }
+  if (uCloudType > 1.5) { thr = mix(0.66, 0.4, uCover); top = mix(0.5, 0.85, uCover); }
   float prof = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(top * 0.45, top, h));
   float d = n - thr - (1.0 - prof) * 0.3;
   if (d <= 0.0) return 0.0;
@@ -235,6 +308,7 @@ float density(vec3 p, float detail) {
     d -= e * 0.085 * (1.0 + h);
     if (d <= 0.0) return 0.0;
   }
+  if (uCloudType > 1.5) return min(d * 2.4, 0.6);
   return min(d * 5.0, 1.0);
 }
 
@@ -388,6 +462,31 @@ float flakeLayer(vec2 p, float scale, float speed, float amount, float px, float
   return 1.0 - smoothstep(size * 0.35, size, d);
 }
 
+// Drops on a near window pane: sliding beads with a short vertical trail.
+float windowDrops(vec2 p, float amount, float px) {
+  vec2 q = p * 11.0;
+  q.y += uTime * 0.05;
+  vec2 id = floor(q);
+  vec2 f = fract(q) - 0.5;
+  float r = hash12(id + 4.2);
+  if (r > amount * 0.85) return 0.0;
+  vec2 o = (vec2(hash12(id + 1.1), hash12(id + 2.7)) - 0.5) * 0.45;
+  float d = length((f - o) * vec2(1.0, 0.75));
+  float drop = 1.0 - smoothstep(0.07 + 0.05 * r, 0.15 + 0.07 * r, d);
+  float trail = (1.0 - smoothstep(0.0, 0.03, abs(f.x - o.x - sin(q.y * 7.0 + r * 20.0) * 0.02))) *
+    (1.0 - smoothstep(0.05, 0.45, f.y)) * 0.35;
+  return clamp(drop + trail, 0.0, 1.0);
+}
+
+// Tiny V-shaped bird silhouette in aspect-corrected screen coordinates.
+float birdGlyph(vec2 uv, float aspect, vec2 pos, float size, float flap) {
+  vec2 d = (uv - pos) * vec2(aspect, 1.0) / size;
+  float wing = abs(d.x);
+  float y = d.y + wing * wing * 0.55 - wing * 0.18 + flap * wing * 0.12;
+  float body = 1.0 - smoothstep(0.0, 0.22, abs(y));
+  return body * (1.0 - smoothstep(0.7, 1.0, wing));
+}
+
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   float azB = (uv.x - 0.5) * uHfov;
@@ -403,7 +502,8 @@ void main() {
 
   if (uNight > 0.001 && hh > -0.05) {
     float above = smoothstep(-0.02, 0.12, hh);
-    col += (starField(az, hh) + milkyWay(az, hh)) * uNight * above;
+    float azStar = az + uTime * 0.0008;
+    col += (starField(azStar, hh) + milkyWay(azStar, hh)) * uNight * above;
   }
   if (uMoonVis > 0.001) col += moonDisc(rd) * uMoonVis;
   if (uSunVis > 0.001) {
@@ -411,6 +511,71 @@ void main() {
     // Attenuate the solar disc under overcast skies while leaving a muted glow in fog.
     float veil = (1.0 - smoothstep(0.7, 0.92, uCover)) * (1.0 - 0.7 * uFog);
     col += uSunCol * smoothstep(0.9988, 0.99905, mu) * 9.0 * uSunVis * veil;
+  }
+
+  // Aurora curtains: one band everywhere, a second curtain on non-lite quality.
+  if (uAurora > 0.001 && uNight > 0.02) {
+    float n1 = noise1(azB * 1.6 + uTime * 0.03);
+    float n2 = noise1(azB * 3.1 - uTime * 0.022 + 7.0);
+    float ray = 0.55 + 0.45 * noise1(azB * 42.0 + uTime * 0.25);
+    float y1 = 0.16 + 0.10 * n1 + 0.12 * sin(azB * 2.0 + n2 * 3.0);
+    float d1 = (hh - y1) / 0.16;
+    float band = exp(-d1 * d1) * ray;
+    if (uFx > 1.5) {
+      float n3 = noise1(azB * 2.3 + 4.0 - uTime * 0.04);
+      float y2 = 0.30 + 0.14 * n3;
+      float d2 = (hh - y2) / 0.22;
+      band += exp(-d2 * d2) * (0.5 + 0.5 * noise1(azB * 30.0 - uTime * 0.2)) * 0.55;
+    }
+    float aMod = 0.35 + 0.65 * (0.5 + 0.5 * sin(azB * 1.3 + n1 * 4.0 + uTime * 0.02));
+    vec3 ac = mix(vec3(0.15, 1.0, 0.55), vec3(0.45, 0.3, 0.95), smoothstep(0.15, 0.55, hh));
+    col += ac * band * aMod * uAurora * uNight * smoothstep(0.02, 0.18, hh) * 0.55;
+  }
+
+  // Meteors: brief diagonal streaks, deterministic from time. Extra meteors need quality.
+  if (uMeteor > 0.001 && uNight > 0.05) {
+    vec2 mp = vec2(uv.x * uRes.x / uRes.y, uv.y);
+    for (int i = 0; i < 3; i++) {
+      if (float(i) == 0.0 || uFx > 3.5) {
+        float fi = float(i);
+        float period = 5.0 + 4.0 * fi;
+        float t = fract(uTime / period + 0.37 * fi + 0.11);
+        vec2 start = vec2(0.15 + 0.6 * hash11(fi * 3.7 + 1.0), 0.55 + 0.3 * hash11(fi * 5.1 + 2.0));
+        vec2 dirv = normalize(vec2(0.75, -0.55));
+        float prog = t * 1.4;
+        vec2 head = start + dirv * prog * 0.6;
+        vec2 tail = head - dirv * 0.16;
+        vec2 pa = mp - tail;
+        vec2 ba = head - tail;
+        float hseg = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+        float md = length(pa - ba * hseg);
+        float fade = smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.8, 1.2, prog));
+        float streak = (1.0 - smoothstep(0.0, 0.0016 + 0.0012 * (1.0 - hseg), md)) * hseg * hseg * fade;
+        col += vec3(0.85, 0.92, 1.0) * streak * uMeteor * uNight * 2.2;
+      }
+    }
+  }
+
+  // Rainbow opposite the sun (42 degree primary arc, faint secondary on higher quality).
+  if (uRainbow > 0.001 && rd.y > 0.02) {
+    float ca = acos(clamp(dot(rd, -uSunDir), -1.0, 1.0));
+    float r1 = gauss(ca, 0.752, 0.010);
+    float g1 = gauss(ca, 0.730, 0.011);
+    float b1 = gauss(ca, 0.708, 0.012);
+    vec3 rb = vec3(r1, g1, b1) * 0.55;
+    if (uFx > 2.5) {
+      rb += vec3(gauss(ca, 0.96, 0.02), gauss(ca, 0.94, 0.02), gauss(ca, 0.92, 0.02)) * 0.18;
+    }
+    col += rb * uRainbow * smoothstep(0.0, 0.08, rd.y) * (0.7 + 0.3 * (1.0 - uCover));
+  }
+
+  // 22 degree halo around the sun or moon when thin cloud/fog is present.
+  if (uHalo > 0.001) {
+    vec3 hsrc = uSunVis > uMoonVis * 0.6 ? uSunDir : uMoonDir;
+    float hang = acos(clamp(dot(rd, hsrc), -1.0, 1.0));
+    float ring = gauss(hang, 0.38, 0.022) * 0.35 + gauss(hang, 0.42, 0.05) * 0.08;
+    vec3 hc = mix(vec3(1.0, 0.95, 0.85), vec3(0.75, 0.85, 1.0), smoothstep(0.36, 0.42, hang));
+    col += hc * ring * uHalo * max(uSunVis, uMoonVis) * 1.2;
   }
 
 #ifdef CLOUD_TEX
@@ -430,34 +595,144 @@ void main() {
 
   col += vec3(0.55, 0.6, 0.8) * uFlash * 0.1 * exp(-abs(az - uFlashAz) * 2.0) * smoothstep(-0.1, 0.3, hh);
 
+  if (uBirds > 0.001 && uFx > 0.5) {
+    float aspect = uRes.x / uRes.y;
+    for (int i = 0; i < 3; i++) {
+      if (float(i) == 0.0 || uFx > 2.5) {
+        float fi = float(i);
+        float dirx = 0.006 * (0.6 + 0.7 * fi);
+        vec2 pos = vec2(fract(0.1 + 0.28 * fi + uTime * dirx), 0.54 + 0.09 * fi + 0.04 * sin(uTime * 0.4 + fi * 2.0));
+        float size = 0.014 + 0.004 * fi;
+        float flap = sin(uTime * 7.0 + fi * 1.3);
+        float mask = birdGlyph(uv, aspect, pos, size, flap);
+        col = mix(col, mix(uRidge * 0.4, hz * 0.4, 0.3), mask * uBirds * 0.85);
+      }
+    }
+  }
+
   if (uBolt > 0.001 && hh < 0.32 && hh > -0.12) {
     float bx = uFlashAz + (noise1(hh * 18.0 + uBoltSeed) - 0.5) * 0.07 + (noise1(hh * 55.0 + uBoltSeed * 1.7) - 0.5) * 0.025;
     float dx = abs(az - bx) / (uHfov / uRes.x);
     float fadeTop = 1.0 - smoothstep(0.24, 0.32, hh);
     col += vec3(0.8, 0.85, 1.0) * (exp(-dx * dx * 0.5) * 6.0 + exp(-dx * 0.25) * 0.25) * uBolt * fadeTop;
+    if (uFx > 2.5) {
+      float bx2 = uFlashAz - 0.08 + (noise1(hh * 14.0 + uBoltSeed * 2.3 + 4.0) - 0.5) * 0.06 +
+        (noise1(hh * 48.0 + uBoltSeed * 1.1) - 0.5) * 0.02;
+      float dx2 = abs(az - bx2) / (uHfov / uRes.x);
+      float fade2 = (1.0 - smoothstep(0.16, 0.26, hh)) * smoothstep(-0.05, 0.05, hh);
+      col += vec3(0.75, 0.8, 1.0) * (exp(-dx2 * dx2 * 0.6) * 2.8 + exp(-dx2 * 0.3) * 0.12) * uBolt * fade2 * 0.55;
+    }
   }
 
   float cf = uFront;
-  if (uScenery > 0.5) {
-    float c0 = crest0(azB + uPar.x * 0.025);
-    col = mix(col, ridgeColor(c0, hh, 0.6, hz, rd, pxh), 1.0 - smoothstep(c0 - pxh, c0 + pxh, hh));
-    float c1 = crest1(azB + uPar.x * 0.04);
-    col = mix(col, ridgeColor(c1, hh, 0.4, hz, rd, pxh), 1.0 - smoothstep(c1 - pxh, c1 + pxh, hh));
-    float c2 = crest2(azB + uPar.x * 0.06);
-    col = mix(col, ridgeColor(c2, hh, 0.2, hz, rd, pxh), 1.0 - smoothstep(c2 - pxh, c2 + pxh, hh));
-    cf = crestFront(azB + uPar.x * 0.09);
+  vec3 seasonTint = vec3(1.0);
+  if (uSeason > 0.001) {
+    if (uSeasonMode < 1.5) seasonTint = vec3(0.95, 1.06, 0.9);
+    else if (uSeasonMode < 2.5) seasonTint = vec3(0.92, 1.05, 0.86);
+    else if (uSeasonMode < 3.5) seasonTint = vec3(1.12, 0.86, 0.55);
+    else seasonTint = vec3(0.92, 0.98, 1.08);
+    seasonTint = mix(vec3(1.0), seasonTint, uSeason);
   }
+  vec3 snowGroundCol = mix(vec3(0.10, 0.12, 0.16), vec3(0.86, 0.90, 0.95), 1.0 - uNight);
+
+  // Scene silhouette layers: up to four fixed slots driven by uLayerA/uLayerB.
+  if (uLayerCount > 0.5) {
+    for (int i = 0; i < 4; i++) {
+      if (float(i) < uLayerCount) {
+        vec4 A = uLayerA[i];
+        vec4 B = uLayerB[i];
+        float sx = azB + uPar.x * (0.025 + 0.015 * float(i));
+        float sway = sin(uTime * 1.3 + azB * 3.0 + float(i) * 1.7) * 0.035 * uWindEffects;
+        float kind = A.x;
+        float shape = layerShape((sx + sway * (kind > 2.5 ? 1.0 : 0.35)) * A.w + B.x, kind, B.z);
+        float c = A.y + A.z * (shape - B.w);
+        vec3 rc = ridgeColor(c, hh, B.y, hz, rd, pxh);
+        if (kind < 2.5) rc *= mix(vec3(1.0), seasonTint, 0.65);
+        if (kind > 3.5 && kind < 4.5 && uNight > 0.01) {
+          float lx = floor((az + 1.5) * 90.0);
+          float ly = floor(hh * 140.0);
+          float lit = step(0.86, hash12(vec2(lx, ly) + 3.0)) * step(0.35, fract(lx * 0.37));
+          rc += vec3(1.0, 0.78, 0.4) * lit * uNight * 0.8;
+        }
+        float cap = (1.0 - smoothstep(0.0, 0.05, c - hh)) * uSnowCover;
+        rc = mix(rc, snowGroundCol * (0.55 + 0.45 * uExposure), cap * 0.75);
+        col = mix(col, rc, 1.0 - smoothstep(c - pxh, c + pxh, hh));
+        if (float(i + 1) >= uLayerCount) cf = c;
+      }
+    }
+  }
+
+  // Foreground: front ridge for land scenes, a rippling water plane for water scenes.
+  float frontH = uFront + 0.075 * (terrain((azB + uPar.x * 0.09) * 1.6 + 41.0, 0.0) - 0.5);
+  bool isWater = uSurface > 5.5 && uSurface < 6.5;
+  if (isWater) {
+    frontH = uFront + 0.012 * sin(azB * 3.0 + uTime * 0.25) + 0.008 * (terrain(azB * 2.5 + 7.0, 0.0) - 0.5);
+    frontH += sin(azB * 17.0 - uTime * (0.6 + uWindEffects * 0.8)) * 0.002 * (0.4 + uWindEffects);
+  }
+  cf = uLayerCount > 0.5 || isWater ? frontH : uFront;
+
   {
-    // Foreground meadow silhouette with directional solar rim lighting along the crest.
+    float groundK = 0.8 + 0.2 * smoothstep(uHMin, cf, hh);
     vec3 g = mix(uRidge * 0.72, hz, 0.08 + uFog * 0.3 + uRain * 0.08);
-    g *= 0.8 + 0.2 * smoothstep(uHMin, cf, hh);
+    g *= groundK;
     vec2 ga = safeNorm2(rd.xz);
     vec2 gb = safeNorm2(uSunDir.xz);
     float gs = clamp(dot(ga, gb), 0.0, 1.0);
     float gs2 = gs * gs;
     float rim = (1.0 - smoothstep(0.0, pxh * 2.5, cf - hh)) * (gs2 * gs2) * (uSunset * 0.9 + 0.25 * uSunVis);
+    float below = 1.0 - smoothstep(cf - pxh * 0.75, cf + pxh * 0.75, hh);
+    float depth = clamp((cf - hh) * 3.0, 0.0, 1.0);
+    if (isWater) {
+      vec3 refl = skyColor(normalize(vec3(rd.x, 0.10, rd.z)), 0.0);
+      vec3 deep = mix(uAmbBot * 0.5, uAmbTop * 0.75, 1.0 - depth);
+      float wave = noise1(azB * 14.0 + uTime * (0.5 + uWindEffects) + sin(azB * 5.0) * 2.0 + hh * 40.0);
+      float glint = smoothstep(0.68, 0.95, wave) * smoothstep(0.0, 0.25, depth) * (0.4 + 0.6 * uSunVis + 0.8 * uSunset);
+      glint *= 0.5 + 1.5 * pow(gs, 8.0);
+      float rip = noise1(azB * 22.0 + depth * 9.0 - uTime * (0.4 + uWindEffects * 0.9));
+      g = mix(deep, refl, 0.55) * uSceneTint;
+      g += vec3(0.04, 0.045, 0.05) * (rip - 0.5) * (0.4 + uWindEffects);
+      g += uGlow * glint * 0.35 + vec3(0.55, 0.65, 0.75) * glint * 0.12;
+    } else {
+      float lightK = 0.25 + 0.75 * (1.0 - uNight);
+      if (uSurface > 0.5 && uSurface < 1.5) {
+        g = mix(g, vec3(0.62, 0.52, 0.35) * lightK * uSceneTint, 0.72);
+        g += vec3(0.03, 0.025, 0.015) * sin(azB * 26.0 + hh * 80.0) * 0.5;
+      } else if (uSurface > 1.5 && uSurface < 2.5) {
+        g = mix(g, vec3(0.40, 0.30, 0.24) * lightK * uSceneTint, 0.75);
+        g += vec3(0.04) * (noise1(azB * 18.0 + hh * 30.0) - 0.5);
+      } else if (uSurface > 2.5 && uSurface < 3.5) {
+        g = mix(g, vec3(0.13, 0.21, 0.11) * lightK * uSceneTint, 0.8);
+        g *= mix(vec3(1.0), seasonTint, 0.5);
+      } else if (uSurface > 3.5 && uSurface < 4.5) {
+        g = mix(g, vec3(0.09, 0.10, 0.12) * lightK, 0.85);
+        float wx = floor(azB * 55.0);
+        float wy = floor((hh - cf) * 120.0);
+        float lit = step(0.82, hash12(vec2(wx, wy + 4.0))) * uNight;
+        g += vec3(1.0, 0.75, 0.35) * lit * 0.8;
+      } else if (uSurface > 4.5 && uSurface < 5.5) {
+        g = mix(g, vec3(0.68, 0.8, 0.9) * lightK * uSceneTint, 0.8);
+        g += vec3(0.3, 0.35, 0.4) * (noise1(azB * 30.0 + hh * 60.0) - 0.5) * uSnowCover;
+      } else if (uSurface > 6.5) {
+        g = mix(g, vec3(0.55, 0.47, 0.24) * lightK * uSceneTint, 0.75);
+        float swayG = sin(azB * 30.0 + uTime * 1.4 + hh * 20.0) * 0.5 + 0.5;
+        g += vec3(0.03, 0.03, 0.01) * (swayG - 0.5) * (0.5 + uWindEffects);
+        g *= mix(vec3(1.0), seasonTint, 0.5);
+      } else {
+        g *= mix(vec3(1.0), seasonTint, 0.7);
+        float swayG = noise1(azB * 40.0 + uTime * 1.1) * sin(azB * 60.0 + uTime * 0.9);
+        g += vec3(0.02, 0.03, 0.01) * (swayG - 0.25) * (0.3 + uWindEffects);
+      }
+      if (uSnowCover > 0.001) g = mix(g, snowGroundCol * (0.55 + 0.45 * uExposure), uSnowCover * 0.6);
+      if (uPuddles > 0.001) {
+        float pmask = smoothstep(0.52, 0.72, noise1(azB * 6.0 + 1.0) * 0.6 + noise1(azB * 13.0 + 2.0) * 0.4) * depth;
+        vec3 pcol = mix(uAmbTop, hz, 0.45) * 1.05 + uGlow * 0.12 * gs;
+        g = mix(g, pcol, pmask * 0.55 * uPuddles);
+        float ring = sin((hh - cf) * 180.0 - uTime * 6.0) * 0.5 + 0.5;
+        g += vec3(0.04, 0.05, 0.06) * ring * pmask * uPuddles * (0.3 + 0.7 * uRain);
+      }
+    }
     g += uGlow * rim * 0.5 + hz * (1.0 - smoothstep(0.0, pxh * 1.5, cf - hh)) * 0.12;
-    col = mix(col, g, 1.0 - smoothstep(cf - pxh * 0.75, cf + pxh * 0.75, hh));
+    col = mix(col, g, below);
   }
 
   vec3 fogc = mix(hz, vec3(dot(hz, vec3(0.3, 0.55, 0.15))), 0.4) * 1.08 + uAmbTop * 0.1;
@@ -469,6 +744,21 @@ void main() {
   }
   col = mix(col, hz * 0.9, uRain * 0.25 * exp(-max(hh, 0.0) * 5.0));
   if (uHaze > 0.001) col = mix(col, uHorizon * 1.05, uHaze * 0.3);
+  if (uRain > 0.03) {
+    float curtain = noise1(azB * 9.0 + uTime * 0.15) * 0.6 + noise1(azB * 23.0 - uTime * 0.1) * 0.4;
+    col = mix(col, hz * 0.65, uRain * (1.0 - smoothstep(0.0, 0.10, hh)) * 0.35 * curtain);
+  }
+  if (uMist > 0.001) {
+    float mn = noise3(vec3(azB * 2.2 + uTime * 0.02, hh * 12.0, uTime * 0.015));
+    float mb = uMist * exp(-abs(hh - 0.015) * 12.0) * (0.5 + 0.5 * mn) * (0.4 + 0.6 * (1.0 - uNight * 0.5));
+    col = mix(col, fogc * 1.03, clamp(mb * 0.65, 0.0, 0.85));
+  }
+  if (uHeatShimmer > 0.001) {
+    float hb = (1.0 - smoothstep(0.02, 0.07, abs(hh))) * uHeatShimmer;
+    float hs = sin(azB * 55.0 + hh * 140.0 + uTime * 1.6) * 0.5 + 0.5;
+    col = mix(col, hz * 1.05, hb * 0.12 * hs);
+    col += (hz - col) * hb * 0.05 * (noise1(azB * 30.0 + hh * 60.0 + uTime * 2.0) - 0.5);
+  }
 
   vec2 sp = vec2(gl_FragCoord.x / uRes.y, uv.y);
   float px = 1.0 / uRes.y;
@@ -491,6 +781,32 @@ void main() {
     if (uHailLayers > 1.5) g += flakeLayer(sp, 15.0, 11.0, uHail * 0.5, px, 9.5, 2.0, 0.02) * 0.7;
     vec3 gc = clamp(uAmbTop * 2.8 + uLightCol * 0.5, vec3(0.2), vec3(1.0));
     col = mix(col, gc, clamp(g, 0.0, 1.0) * 0.85);
+  }
+  if (uSeason > 0.01) {
+    if (uSeasonMode < 1.5) {
+      float petal = flakeLayer(sp, 8.0, 0.6, 0.4, px, 12.0, 3.0, 0.55);
+      col = mix(col, vec3(1.0, 0.8, 0.88) * (0.6 + 0.4 * (1.0 - uNight)), clamp(petal, 0.0, 1.0) * 0.7 * uSeason);
+    } else if (uSeasonMode < 2.5) {
+      if (uNight > 0.15) {
+        float ff = flakeLayer(sp, 4.5, 0.08, 0.3, px, 14.0, 2.6, 0.6);
+        float tw = 0.45 + 0.55 * sin(uTime * 2.2 + sp.x * 30.0);
+        col += vec3(0.75, 0.95, 0.3) * ff * (0.5 + 0.5 * tw) * uSeason * uNight * 0.9;
+      }
+    } else if (uSeasonMode < 3.5) {
+      float leaf = flakeLayer(sp, 7.0, 1.1, 0.45, px, 16.0, 3.4, 0.4);
+      col = mix(col, vec3(0.9, 0.5, 0.22) * (0.55 + 0.45 * (1.0 - uNight)), clamp(leaf, 0.0, 1.0) * 0.75 * uSeason);
+    } else {
+      float dust = flakeLayer(sp, 9.0, 0.7, 0.4, px, 18.0, 2.4, 0.12);
+      col = mix(col, vec3(0.92, 0.95, 1.0) * (0.5 + 0.5 * (1.0 - uNight)), clamp(dust, 0.0, 1.0) * 0.7 * uSeason);
+    }
+  }
+  if (uWindowDrops > 0.001) {
+    float wd = windowDrops(sp, uWindowDrops, px);
+    col = mix(col, col * 0.8 + uAmbTop * 0.6 + vec3(0.15, 0.17, 0.2) * 0.4, wd * 0.75);
+    if (uFx > 1.5) {
+      float wd2 = windowDrops(sp * vec2(0.65, 0.8) + vec2(3.1, 1.7), uWindowDrops * 0.8, px / 0.75);
+      col = mix(col, col * 0.85 + uAmbTop * 0.5, wd2 * 0.45);
+    }
   }
 
   // Exposure, soft highlight roll-off, gamma encoding, and 8-bit dithering to reduce banding.

@@ -4,12 +4,12 @@
 // reduced-resolution volumetric cloud pass in an RGBA16F history buffer before compositing.
 
 const QUALITY = {
-  lite: { scale: 0.25, steps: 12, light: 1, fps: 15, dpr: 1 },
-  low: { scale: 0.34, steps: 16, light: 2, fps: 24 },
-  medium: { scale: 0.5, steps: 26, light: 3, fps: 30 },
-  high: { scale: 0.72, steps: 40, light: 4, fps: 60 },
+  lite: { scale: 0.25, steps: 12, light: 1, fps: 15, dpr: 1, fx: 1 },
+  low: { scale: 0.34, steps: 16, light: 2, fps: 24, fx: 2 },
+  medium: { scale: 0.5, steps: 26, light: 3, fps: 30, fx: 3 },
+  high: { scale: 0.72, steps: 40, light: 4, fps: 60, fx: 4 },
   // cloud: cloud pass pixels per CSS pixel, whatever the screen density, up to maxCloudPx.
-  cinema: { scale: 1, steps: 48, light: 5, fps: 30, dpr: 1.5, cloud: 0.75, maxCloudPx: 520000 },
+  cinema: { scale: 1, steps: 48, light: 5, fps: 30, dpr: 1.5, cloud: 0.75, maxCloudPx: 520000, fx: 5 },
 };
 
 // Temporal blend factor for cinema cloud history (0.86 corresponds to ~7-frame exponential decay).
@@ -203,7 +203,8 @@ class SkyRenderer {
     const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < count; i++) {
       const info = gl.getActiveUniform(prog, i);
-      u[info.name] = gl.getUniformLocation(prog, info.name);
+      const name = info.name.replace(/\[0\]$/, "");
+      u[name] = gl.getUniformLocation(prog, info.name);
     }
     return { prog, u };
   }
@@ -365,6 +366,13 @@ class SkyRenderer {
     f1("uHailLayers", v.hailLayers === undefined ? 2 : v.hailLayers);
     f2("uPar", v.par[0], v.par[1]);
     f1("uScenery", v.scenery);
+    const q = QUALITY[this.quality] || QUALITY.lite;
+    f1("uFx", v.fx === undefined ? q.fx : v.fx);
+    if (u.uLayerA && v.layerA && gl.uniform4fv) gl.uniform4fv(u.uLayerA, v.layerA);
+    if (u.uLayerB && v.layerB && gl.uniform4fv) gl.uniform4fv(u.uLayerB, v.layerB);
+    f1("uLayerCount", v.layerCount === undefined ? 0 : v.layerCount);
+    f1("uSurface", v.surface === undefined ? 0 : v.surface);
+    f3("uSceneTint", v.sceneTint || [1, 1, 1]);
   }
 
   // Cinema cloud pass. Static snapshots (v.snap) average eight Halton-jittered passes for

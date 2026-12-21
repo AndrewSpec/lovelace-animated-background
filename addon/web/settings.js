@@ -1,12 +1,39 @@
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = "ab-settings-dashboard";
+const CIELO_EFFECT_DEFAULTS = {
+  aurora: "auto",
+  meteors: "auto",
+  rainbow: "auto",
+  halo: "auto",
+  birds: "auto",
+  puddles: "auto",
+  window_drops: "off",
+  mist: "auto",
+  season: "auto",
+  wind_effects: "auto",
+  snow_cover: "auto",
+  heat_shimmer: "auto",
+};
+const CIELO_EFFECT_KEYS = Object.keys(CIELO_EFFECT_DEFAULTS);
 const SELECT_VALUES = {
   renderer: ["video", "cielo"],
   quality: ["auto", "lite", "low", "medium", "high", "cinema"],
-  scenery: ["mountains", "hills", "none"],
+  scenery: ["mountains", "hills", "none", "lake", "coast", "dunes", "forest", "city", "arctic", "canyon", "savanna"],
   rain_intensity: ["auto", "off", "light", "medium", "heavy"],
   snow_intensity: ["auto", "off", "light", "medium", "heavy"],
   hail_intensity: ["auto", "off", "light", "medium", "heavy"],
+  aurora: ["auto", "off", "light", "medium", "heavy"],
+  puddles: ["auto", "off", "light", "medium", "heavy"],
+  mist: ["auto", "off", "light", "medium", "heavy"],
+  season: ["auto", "off", "spring", "summer", "autumn", "winter"],
+  meteors: ["auto", "off"],
+  rainbow: ["auto", "off"],
+  halo: ["auto", "off"],
+  birds: ["auto", "off"],
+  window_drops: ["auto", "off"],
+  wind_effects: ["auto", "off"],
+  snow_cover: ["auto", "off"],
+  heat_shimmer: ["auto", "off"],
 };
 
 let dashboards = [];
@@ -347,6 +374,9 @@ function fillForm(config) {
   $("snow_intensity").value = optionValue(config, "snow_intensity", "auto");
   $("hail_intensity").value = optionValue(config, "hail_intensity", "auto");
   $("max_fps").value = Number.isInteger(config.max_fps) ? config.max_fps : "";
+  for (const key of CIELO_EFFECT_KEYS) {
+    $(key).value = optionValue(config, key, CIELO_EFFECT_DEFAULTS[key]);
+  }
   $("animations").checked = config.animations !== false;
   $("parallax").checked = config.parallax !== false;
 
@@ -403,6 +433,7 @@ function hasCieloKeys(config) {
   return [
     "quality", "animations", "scenery", "parallax",
     "rain_intensity", "snow_intensity", "hail_intensity", "max_fps",
+    ...CIELO_EFFECT_KEYS,
   ].some((key) => Object.prototype.hasOwnProperty.call(config, key));
 }
 
@@ -439,6 +470,7 @@ function buildConfig() {
     next.rain_intensity = $("rain_intensity").value;
     next.snow_intensity = $("snow_intensity").value;
     next.hail_intensity = $("hail_intensity").value;
+    for (const key of CIELO_EFFECT_KEYS) next[key] = $(key).value;
     const maxFps = parseNumber("max_fps", "Max FPS", { min: 1, max: 60, integer: true });
     if (maxFps === null) delete next.max_fps;
     else next.max_fps = maxFps;

@@ -21,13 +21,13 @@ Videos live on the Home Assistant host (`/config/www/animated-background`) and
 are served from `/local/...`. A weekly automation refreshes them, so the browser
 does not have to download them from the internet again.
 
-This branch contains the **2.0.0-beta.1** Lovelace integration. See
+This branch contains the **2.0.0-beta.2** Lovelace integration. See
 [CHANGELOG.md](CHANGELOG.md) for changes and [NOTICE.md](NOTICE.md) for project
 history and the correction concerning v1.6.0.
 
 ## What's new in 2.0
 
-Version **2.0.0-beta.1** is a rewrite of the Lovelace integration that keeps the
+Version **2.0.0-beta.2** is a rewrite of the Lovelace integration that keeps the
 existing `animated_background:` configuration and media caches:
 
 - Dashboard discovery, view/group/user/device rules and scene selection are
@@ -284,7 +284,11 @@ animated_background:
   several simultaneous video decoders are usually the heavier load.
 - `animations: false` renders a still sky; `parallax: false` disables pointer
   parallax.
-- `scenery`: `mountains`, `hills` or `none`.
+- `scenery`: `mountains`, `hills`, `none`, `lake`, `coast`, `dunes`, `forest`,
+  `city`, `arctic`, `canyon` or `savanna`. Each scene is drawn in up to four
+  silhouette layers with a foreground surface; weather, time of day and the
+  selected season tint the layers (snow caps, city windows at night, autumn
+  foliage, winter frost).
 - `rain_intensity`, `snow_intensity`, `hail_intensity`: `auto` (default,
   follows the weather), `off`, `light`, `medium` or `heavy`. A level caps the
   weather-driven amount and reduces the number of particle layers the shader
@@ -294,6 +298,17 @@ animated_background:
 - `max_fps`: caps the frame rate of the selected quality tier (1–60). Omit it
   to use the tier default (for example 15 fps for `lite`). Lower is cheaper but
   less smooth.
+- Atmospheric and scene effects, all optional: `aurora`, `puddles` and `mist`
+  accept `auto` (default), `off`, `light`, `medium` or `heavy`; `meteors`,
+  `rainbow`, `halo`, `birds`, `window_drops` (default `off`), `wind_effects`,
+  `snow_cover` and `heat_shimmer` accept `auto` or `off`; `season` accepts
+  `auto` (default, from the date and hemisphere), `off`, `spring`, `summer`,
+  `autumn` or `winter`. Automatic effects appear only when the current weather,
+  sun position and temperature make them plausible (aurora on cold clear nights,
+  rainbows with low sun and rain, halos in thin cloud or fog, autumn leaves in
+  autumn, and so on). A level caps the automatic amount; `off` removes the
+  effect entirely. Fewer effects draw on lower `quality` tiers, and `lite`
+  `animations: false` still renders one complete still frame.
 - Video-only keys (`default_url`, `state_url`, `video_cache`,
   `refresh_interval`) are ignored in this mode. The existing
   `transparent_panel`, `opacity`, view/group/user/device filters still apply.

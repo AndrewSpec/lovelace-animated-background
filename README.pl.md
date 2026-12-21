@@ -21,13 +21,13 @@ Filmy leżą na hoście Home Assistant (`/config/www/animated-background`) i są
 serwowane z `/local/...`. Cotygodniowa automatyzacja odświeża je, więc
 przeglądarka nie pobiera ich ponownie z internetu.
 
-Ta gałąź zawiera wydanie **2.0.0-beta.1** integracji Lovelace. Zmiany opisuje
+Ta gałąź zawiera wydanie **2.0.0-beta.2** integracji Lovelace. Zmiany opisuje
 [CHANGELOG.md](CHANGELOG.md), a historię projektu i korektę opisu wersji 1.6.0
 znajdziesz w [NOTICE.md](NOTICE.md).
 
 ## Co nowego w 2.0
 
-Wersja **2.0.0-beta.1** to przepisana integracja Lovelace, która zachowuje
+Wersja **2.0.0-beta.2** to przepisana integracja Lovelace, która zachowuje
 dotychczasową konfigurację `animated_background:` i cache mediów:
 
 - Wykrywanie dashboardu, reguły widoków/grup/użytkowników/urządzeń i wybór sceny
@@ -283,7 +283,11 @@ animated_background:
   wideo zwykle obciąża urządzenie bardziej niż samo tło.
 - `animations: false` rysuje nieruchome niebo; `parallax: false` wyłącza
   parallax za kursorem.
-- `scenery`: `mountains`, `hills` lub `none`.
+- `scenery`: `mountains`, `hills`, `none`, `lake`, `coast`, `dunes`, `forest`,
+  `city`, `arctic`, `canyon` lub `savanna`. Każda scena ma do czterech warstw
+  sylwetki i powierzchnię pierwszego planu; pogoda, pora dnia i wybrana pora
+  roku barwią warstwy (czapy śnieżne, okna miasta nocą, jesienne liście, zimowy
+  szron).
 - `rain_intensity`, `snow_intensity`, `hail_intensity`: `auto` (domyślnie,
   zgodnie z pogodą), `off`, `light`, `medium` lub `heavy`. Poziom ogranicza
   intensywność wynikającą z pogody i zmniejsza liczbę warstw cząstek
@@ -294,6 +298,17 @@ animated_background:
 - `max_fps`: ogranicza liczbę klatek wybranego poziomu `quality` (1–60). Brak
   wartości oznacza limit presetu (np. 15 fps dla `lite`). Niższa wartość mniej
   obciąża urządzenie, ale wygląda mniej płynnie.
+- Efekty atmosferyczne i sceniczne (wszystkie opcjonalne): `aurora`, `puddles`
+  i `mist` przyjmują `auto` (domyślnie), `off`, `light`, `medium` lub `heavy`;
+  `meteors`, `rainbow`, `halo`, `birds`, `window_drops` (domyślnie `off`),
+  `wind_effects`, `snow_cover` i `heat_shimmer` przyjmują `auto` lub `off`;
+  `season` przyjmuje `auto` (domyślnie, z daty i półkuli), `off`, `spring`,
+  `summer`, `autumn` lub `winter`. Efekty automatyczne pojawiają się tylko gdy
+  pogoda, położenie słońca i temperatura na to pozwalają (zorza w mroźne
+  bezchmurne noce, tęcza przy niskim słońcu i deszczu, halo w cienkiej chmurze
+  lub mgle, jesienne liście jesienią itd.). Poziom ogranicza automatyczną
+  intensywność; `off` całkowicie usuwa efekt. Niższe poziomy `quality` rysują
+  mniej efektów, a `animations: false` nadal oddaje jedną kompletną klatkę.
 - Klucze wideo (`default_url`, `state_url`, `video_cache`, `refresh_interval`)
   są w tym trybie ignorowane. `transparent_panel`, `opacity` oraz filtry
   widoków/grup/użytkowników/urządzeń nadal działają.

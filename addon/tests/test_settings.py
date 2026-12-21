@@ -231,6 +231,16 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(settings.SettingsError):
             settings.validate_config({"rain_intensity": "storm"})
         with self.assertRaises(settings.SettingsError):
+            settings.validate_config({"scenery": "desert"})
+        with self.assertRaises(settings.SettingsError):
+            settings.validate_config({"aurora": "storm"})
+        with self.assertRaises(settings.SettingsError):
+            settings.validate_config({"season": "monsoon"})
+        with self.assertRaises(settings.SettingsError):
+            settings.validate_config({"meteors": "heavy"})
+        with self.assertRaises(settings.SettingsError):
+            settings.validate_config({"window_drops": True})
+        with self.assertRaises(settings.SettingsError):
             settings.validate_config({"snow_intensity": 3})
         with self.assertRaises(settings.SettingsError):
             settings.validate_config({"max_fps": True})
@@ -273,6 +283,27 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(cielo["snow_intensity"], "light")
         self.assertEqual(cielo["hail_intensity"], "medium")
         self.assertEqual(cielo["max_fps"], 12)
+
+        extended = settings.validate_config({
+            "renderer": "cielo",
+            "scenery": "canyon",
+            "aurora": "heavy",
+            "meteors": "off",
+            "rainbow": "auto",
+            "halo": "off",
+            "birds": "auto",
+            "puddles": "medium",
+            "window_drops": "auto",
+            "mist": "heavy",
+            "season": "winter",
+            "wind_effects": "off",
+            "snow_cover": "auto",
+            "heat_shimmer": "off",
+        })
+        self.assertEqual(extended["scenery"], "canyon")
+        self.assertEqual(extended["aurora"], "heavy")
+        self.assertEqual(extended["season"], "winter")
+        self.assertEqual(extended["heat_shimmer"], "off")
 
     def test_backup_filename_cannot_escape_directory(self):
         with tempfile.TemporaryDirectory() as tmp:

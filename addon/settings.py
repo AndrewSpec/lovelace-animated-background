@@ -361,14 +361,54 @@ def validate_config(value) -> dict:
 
     if "scenery" in config:
         _string(config["scenery"], "scenery")
-        if config["scenery"] not in ("mountains", "hills", "none"):
-            raise SettingsError("scenery must be mountains, hills or none")
+        if config["scenery"] not in (
+            "mountains",
+            "hills",
+            "none",
+            "lake",
+            "coast",
+            "dunes",
+            "forest",
+            "city",
+            "arctic",
+            "canyon",
+            "savanna",
+        ):
+            raise SettingsError(
+                "scenery must be mountains, hills, none, lake, coast, dunes, forest, city, arctic, canyon or savanna"
+            )
 
     for key in ("rain_intensity", "snow_intensity", "hail_intensity"):
         if key in config:
             _string(config[key], key)
             if config[key] not in ("auto", "off", "light", "medium", "heavy"):
                 raise SettingsError(f"{key} must be auto, off, light, medium or heavy")
+
+    for key in ("aurora", "puddles", "mist"):
+        if key in config:
+            _string(config[key], key)
+            if config[key] not in ("auto", "off", "light", "medium", "heavy"):
+                raise SettingsError(f"{key} must be auto, off, light, medium or heavy")
+
+    for key in (
+        "meteors",
+        "rainbow",
+        "halo",
+        "birds",
+        "window_drops",
+        "wind_effects",
+        "snow_cover",
+        "heat_shimmer",
+    ):
+        if key in config:
+            _string(config[key], key)
+            if config[key] not in ("auto", "off"):
+                raise SettingsError(f"{key} must be auto or off")
+
+    if "season" in config:
+        _string(config["season"], "season")
+        if config["season"] not in ("auto", "off", "spring", "summer", "autumn", "winter"):
+            raise SettingsError("season must be auto, off, spring, summer, autumn or winter")
 
     if "max_fps" in config:
         if isinstance(config["max_fps"], bool) or not isinstance(config["max_fps"], int):

@@ -1,5 +1,9 @@
 // Entry point for the single-file Lovelace resource assembled by tools/build.mjs.
 const storageFor = createStore();
+const CIELO_EFFECT_KEYS = [
+  'aurora', 'meteors', 'rainbow', 'halo', 'birds', 'puddles',
+  'window_drops', 'mist', 'season', 'wind_effects', 'snow_cover', 'heat_shimmer'
+];
 let mediaDebug = false;
 function report(message, error) {
   if (mediaDebug) console.debug('[animated-background]', message, error);
@@ -31,6 +35,9 @@ function mountBackground(container, scene, hass) {
   if (snow_intensity !== undefined) options.snow_intensity = snow_intensity;
   if (hail_intensity !== undefined) options.hail_intensity = hail_intensity;
   if (max_fps !== undefined) options.max_fps = max_fps;
+  for (const key of CIELO_EFFECT_KEYS) {
+    if (config[key] !== undefined) options[key] = config[key];
+  }
   sky.setConfig(options);
   sky.hass = hass;
   container.appendChild(sky);

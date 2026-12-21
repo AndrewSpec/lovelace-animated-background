@@ -69,18 +69,29 @@ float shape(vec3 p, float cov, out float h, out vec3 q) {
   if (h <= 0.0 || h >= 1.0 || cov <= 0.01) return 0.0;
   vec2 xz = p.xz + uWind * WIND_K;
   q = vec3(xz.x, p.y * 1.45 - uTime * 0.003, xz.y) * SHAPE;
+  if (uCloudType > 1.5) { q.x *= 0.35; q.z *= 1.8; }
   vec4 n = textureLod(uShape, q, 0.0);
   float low = dot(n.gba, vec3(0.625, 0.25, 0.125));
   float base = clamp(remap(n.r, (1.0 - low) * 0.26, 1.0, 0.0, 1.0), 0.0, 1.0);
   float top = mix(0.66, 1.0, clamp(cov + uDark * 0.25, 0.0, 1.0));
-  float prof = smoothstep(0.0, 0.11, h) * (1.0 - smoothstep(top * 0.55, top, h));
   float thr = mix(0.52, 0.06, cov > 0.0001 ? pow(cov, 0.85) : 0.0);
+  if (uCloudType > 0.5 && uCloudType < 1.5) top *= 0.6;
+  if (uCloudType > 1.5) {
+    thr = mix(0.42, 0.08, cov > 0.0001 ? pow(cov, 0.85) : 0.0);
+    top = 1.0;
+  }
+  float prof = smoothstep(0.0, 0.11, h) * (1.0 - smoothstep(top * 0.55, top, h));
   float d = max(remap(base * prof, thr, 1.0, 0.0, 1.0), 0.0);
   // Overcast: a stratus deck fills the gaps between cells, thicker where the cells are.
   // It follows the sky's overall cover, so broken and windy skies keep their gaps.
-  float deck = smoothstep(0.72, 0.9, uCover) * smoothstep(0.6, 0.85, cov);
+  float deckGate = uCloudType > 0.5 && uCloudType < 1.5
+    ? smoothstep(0.45, 0.75, uCover)
+    : smoothstep(0.72, 0.9, uCover);
+  float deck = deckGate * smoothstep(0.6, 0.85, cov);
+  if (uCloudType > 1.5) deck *= 0.35;
   float sprof = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.3, 0.7, h));
   d = max(d, deck * sprof * (0.24 + 0.36 * base));
+  if (uCloudType > 1.5) d *= 0.7;
   return d * smoothstep(0.02, 0.26, cov);
 }
 

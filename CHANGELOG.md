@@ -5,7 +5,32 @@ All notable changes to this project. The format follows
 own `1.x` versions and does not renumber the original date-tagged releases.
 
 ## [Unreleased]
+## [2.0.0-beta.2] - 2026-12-21
+Frontend release; the companion add-on is 1.8.0.
+### Added
+- Cielo scenery registry with eight new scenes: `lake`, `coast`, `dunes`,
+  `forest`, `city`, `arctic`, `canyon` and `savanna`, each composed from up to
+  four silhouette layers plus a foreground surface. The legacy `mountains`,
+  `hills` and `none` scenes keep their existing look. Weather, time of day and
+  season tint the layers; the city lights its windows at night and cold
+  weather adds snow caps.
+- Configurable Cielo atmospheric effects: `aurora`, `meteors`, `rainbow`,
+  `halo`, `birds`, `puddles`, `window_drops`, `mist`, `season`,
+  `wind_effects`, `snow_cover` and `heat_shimmer`. Weather-driven `auto`
+  triggers and `light`/`medium`/`heavy` caps run in the sky model, the shader
+  and the quality presets, so `animations: false` keeps a complete still frame.
+### Changed
+- The Cielo renderer uploads scene layers and effect uniforms without
+  recompiling the sky program; the `lite` tier evaluates fewer particle and
+  effect layers.
 
+## [1.8.0] - 2026-12-21
+Add-on release; the frontend moves to 2.0.0-beta.2.
+### Added
+- Dashboard settings validates and exposes the extended Cielo `scenery` list
+  and the effect keys `aurora`, `meteors`, `rainbow`, `halo`, `birds`,
+  `puddles`, `window_drops`, `mist`, `season`, `wind_effects`, `snow_cover`
+  and `heat_shimmer`, preserving the values the frontend reads.
 ## [1.7.2] - 2026-12-21
 
 Add-on release; the frontend stays at 2.0.0-beta.1.

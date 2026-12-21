@@ -294,7 +294,7 @@ const TEMPLATE = `
 </ha-card>
 `;
 
-const SCENERY = { none: 0, mountains: 1, hills: 2 };
+const SCENERY = { none: 0, mountains: 1, hills: 2, lake: 1, coast: 1, dunes: 1, forest: 1, city: 1, arctic: 1, canyon: 1, savanna: 1 };
 const IDLE_RESET_MS = 45000;
 
 // Local adaptation (Animated Background): precipitation intensity levels.
@@ -1737,6 +1737,13 @@ class CieloWeatherCard extends HTMLElement {
     return Number.isFinite(limit) && limit > 0 ? Math.min(q.fps, limit) : q.fps;
   }
 
+  _effectConfig() {
+    const c = this._config || {};
+    const out = {};
+    for (const key of EFFECT_KEYS) out[key] = c[key] === undefined ? EFFECT_DEFAULTS[key] : c[key];
+    return out;
+  }
+
   _setSkyTarget(f) {
     const m = this._model;
     const v = f.v;
@@ -1753,6 +1760,9 @@ class CieloWeatherCard extends HTMLElement {
       windMs: windToMs(v.wind, m.units.wind),
       bearing: v.bearing,
       tempC: toCelsius(v.temp, m.units.temp),
+      humidity: v.humidity,
+      dewC: toCelsius(v.dew, m.units.temp),
+      effects: this._effectConfig(),
     };
     this._skyInput = input;
     this._skyTarget = this._capPrecipitation(buildSkyTarget(input));
@@ -1857,6 +1867,7 @@ class CieloWeatherCard extends HTMLElement {
     this._par = [lerp(this._par[0], this._parTarget[0], kp), lerp(this._par[1], this._parTarget[1], kp)];
     const v = this._view;
     const L = this._flash;
+    const sc = sceneState(this._config.scenery);
     this._renderer.draw(s, {
       time: this._time,
       wind: this._wind,
@@ -1869,7 +1880,12 @@ class CieloWeatherCard extends HTMLElement {
       hMax: v.hMax,
       front: v.front,
       par: this._par,
-      scenery: SCENERY[this._config.scenery] ?? 1,
+      scenery: sc.id,
+      layerA: sc.layerA,
+      layerB: sc.layerB,
+      layerCount: sc.layerCount,
+      surface: sc.surface,
+      sceneTint: sc.tint,
       rainLayers: this._precipLayers("rain"),
       snowLayers: this._precipLayers("snow"),
       hailLayers: this._precipLayers("hail"),

@@ -158,6 +158,14 @@
               <option value="mountains">Mountains</option>
               <option value="hills">Hills</option>
               <option value="none">Open horizon</option>
+              <option value="lake">Lake</option>
+              <option value="coast">Coast</option>
+              <option value="dunes">Dunes</option>
+              <option value="forest">Forest</option>
+              <option value="city">City</option>
+              <option value="arctic">Arctic</option>
+              <option value="canyon">Canyon</option>
+              <option value="savanna">Savanna</option>
             </select>
           </label>
           <label class="check">
@@ -202,8 +210,106 @@
             <span>Max FPS</span>
             <input id="max_fps" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="Quality default">
           </label>
+          <label class="field">
+            <span>Aurora</span>
+            <select id="aurora">
+              <option value="auto">Automatic (from weather)</option>
+              <option value="off">Off</option>
+              <option value="light">Light</option>
+              <option value="medium">Medium</option>
+              <option value="heavy">Heavy</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Puddles</span>
+            <select id="puddles">
+              <option value="auto">Automatic (from weather)</option>
+              <option value="off">Off</option>
+              <option value="light">Light</option>
+              <option value="medium">Medium</option>
+              <option value="heavy">Heavy</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Mist</span>
+            <select id="mist">
+              <option value="auto">Automatic (from weather)</option>
+              <option value="off">Off</option>
+              <option value="light">Light</option>
+              <option value="medium">Medium</option>
+              <option value="heavy">Heavy</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Season</span>
+            <select id="season">
+              <option value="auto">Automatic (from date)</option>
+              <option value="off">Off</option>
+              <option value="spring">Spring</option>
+              <option value="summer">Summer</option>
+              <option value="autumn">Autumn</option>
+              <option value="winter">Winter</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Meteors</span>
+            <select id="meteors">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Rainbow</span>
+            <select id="rainbow">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Halo</span>
+            <select id="halo">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Birds</span>
+            <select id="birds">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Window drops</span>
+            <select id="window_drops">
+              <option value="auto">Automatic (heavy rain)</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Wind effects</span>
+            <select id="wind_effects">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Snow cover</span>
+            <select id="snow_cover">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Heat shimmer</span>
+            <select id="heat_shimmer">
+              <option value="auto">Automatic</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
         </div>
         <p class="hint">Intensity levels cap the weather-driven effect: lower levels draw fewer particle layers. <code>Off</code> removes that effect entirely. Max FPS caps the quality preset's frame rate (leave empty to use the preset).</p>
+        <p class="hint">Effects marked <code>Automatic</code> need matching weather: aurora and meteors appear on clear nights, rainbows need low sun with rain, halos need thin cloud or fog, mist uses fog or high humidity, puddles need rain or snowmelt, winter snow cover needs cold and snow. <code>Season</code> follows the date and hemisphere, or pick a fixed season.</p>
         <p class="hint">Cielo ignores <code>default_url</code>, <code>state_url</code>, <code>video_cache</code> and <code>refresh_interval</code>. Existing values are kept if you switch back.</p>
       </fieldset>
     </form>

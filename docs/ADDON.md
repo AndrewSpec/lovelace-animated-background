@@ -39,11 +39,16 @@ The frontend later swaps each Flixel URL for
 saved that video and listed it in `downloaded.txt`. For Cielo the form also
 exposes `rain_intensity`, `snow_intensity`, `hail_intensity`
 (`auto|off|light|medium|heavy`, capping weather-driven particles and shader
-layers) and `max_fps` (1–60, empty keeps the quality preset's frame rate). A timestamped backup is
-kept in `/data/backups` before each write (at most 20 per dashboard). Saving
-checks the loaded configuration hash and returns a conflict if the dashboard
-changed meanwhile; reload and merge the block before retrying. Refresh the
-dashboard after saving.
+layers), `max_fps` (1–60, empty keeps the quality preset's frame rate), the
+extended `scenery` list (`mountains`, `hills`, `none`, `lake`, `coast`, `dunes`,
+`forest`, `city`, `arctic`, `canyon`, `savanna`) and the effect keys `aurora`,
+`puddles`, `mist` (`auto|off|light|medium|heavy`), `meteors`, `rainbow`, `halo`,
+`birds`, `window_drops`, `wind_effects`, `snow_cover`, `heat_shimmer`
+(`auto|off`) and `season` (`auto|off|spring|summer|autumn|winter`). A timestamped
+backup is kept in `/data/backups` before each write (at most 20 per dashboard).
+Saving checks the loaded configuration hash and returns a conflict if the
+dashboard changed meanwhile; reload and merge the block before retrying.
+Refresh the dashboard after saving.
 
 The frontend is deliberately not installed by default. Marketplace/HACS owns
 that file; set `install_frontend` to `true` only when you want the add-on to

@@ -22,6 +22,19 @@ const DEFAULTS = {
   decimals: 0,
   layout: "card",
   show_clock: true,
+  // Local adaptation (Animated Background): atmospheric effect levels.
+  aurora: "auto",
+  meteors: "auto",
+  rainbow: "auto",
+  halo: "auto",
+  birds: "auto",
+  puddles: "auto",
+  window_drops: "off",
+  mist: "auto",
+  season: "auto",
+  wind_effects: "auto",
+  snow_cover: "auto",
+  heat_shimmer: "auto",
 };
 
 const METRIC_KEYS = [

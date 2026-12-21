@@ -24,6 +24,11 @@ function stylesheet({ opacity, transparent_panel }) {
   `;
 }
 
+const CIELO_EFFECT_KEYS = [
+  'aurora', 'meteors', 'rainbow', 'halo', 'birds', 'puddles',
+  'window_drops', 'mist', 'season', 'wind_effects', 'snow_cover', 'heat_shimmer'
+];
+
 function rendererKey({ kind, url, config }) {
   const {
     entity,
@@ -37,8 +42,9 @@ function rendererKey({ kind, url, config }) {
     max_fps,
     video_cache
   } = config;
+  const effectOptions = CIELO_EFFECT_KEYS.map((key) => config[key]);
   const options = kind === 'cielo'
-    ? [entity, quality, animations, parallax, scenery, rain_intensity, snow_intensity, hail_intensity, max_fps]
+    ? [entity, quality, animations, parallax, scenery, rain_intensity, snow_intensity, hail_intensity, max_fps, ...effectOptions]
     : kind === 'video' ? [video_cache] : [];
   return JSON.stringify([kind, url, ...options]);
 }
