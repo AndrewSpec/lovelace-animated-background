@@ -118,6 +118,18 @@ pre {
 }
 .dashboard-picker label { font-weight: 600; }
 .dashboard-picker select { min-width: min(100%, 280px); flex: 1; }
+.profile-bar {
+  margin: 14px 0;
+  padding: 12px;
+  background: var(--pre-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+}
+.profile-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.profile-picker label { font-weight: 600; }
+.profile-picker select { min-width: min(100%, 280px); flex: 1; }
+.profile-meta { margin-top: 4px; }
+.profile-bar .hint { margin-top: 10px; }
 .meta { color: var(--muted); font-size: 12px; }
 .notice {
   padding: 10px 12px;

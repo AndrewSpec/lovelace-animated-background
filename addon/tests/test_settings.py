@@ -305,6 +305,62 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(extended["season"], "winter")
         self.assertEqual(extended["heat_shimmer"], "off")
 
+    def test_device_profiles_validate_and_keep_settings(self):
+        config = settings.validate_config({
+            "renderer": "cielo",
+            "quality": "high",
+            "device_profiles": [
+                {
+                    "name": " Tablet ",
+                    "match": " iPad ",
+                    "settings": {
+                        "renderer": "cielo",
+                        "quality": "lite",
+                        "max_fps": 24,
+                        "video_cache": {"enabled": False},
+                        "future_setting": "keep",
+                    },
+                },
+                {"name": "Galaxy", "match": "SM-S928B", "settings": {"renderer": "cielo"}},
+            ],
+        })
+        profiles = config["device_profiles"]
+        self.assertEqual(profiles[0]["name"], "Tablet")
+        self.assertEqual(profiles[0]["match"], "iPad")
+        self.assertEqual(profiles[0]["settings"]["quality"], "lite")
+        self.assertEqual(profiles[0]["settings"]["future_setting"], "keep")
+        self.assertEqual(profiles[1]["name"], "Galaxy")
+
+    def test_device_profiles_reject_invalid_entries_and_shared_keys(self):
+        bad_configs = [
+            {"device_profiles": {"name": "not a list"}},
+            {"device_profiles": ["not a mapping"]},
+            {"device_profiles": [{"name": "", "match": "iPad", "settings": {}}]},
+            {"device_profiles": [{"name": "Tablet", "match": "", "settings": {}}]},
+            {"device_profiles": [{"name": "Tablet", "match": "iPad", "settings": []}]},
+            {"device_profiles": [{"name": "Tablet", "match": "iPad", "settings": {}, "extra": True}]},
+            {"device_profiles": [
+                {"name": "Tablet", "match": "iPad", "settings": {}},
+                {"name": " tablet ", "match": "SM-S928B", "settings": {}},
+            ]},
+            {"device_profiles": [
+                {"name": "Tablet", "match": "iPad", "settings": {"default_url": "/local/a.mp4"}},
+            ]},
+            {"device_profiles": [
+                {"name": "Tablet", "match": "iPad", "settings": {"state_url": {"sunny": "/a.mp4"}}},
+            ]},
+            {"device_profiles": [
+                {"name": "Tablet", "match": "iPad", "settings": {"views": []}},
+            ]},
+            {"device_profiles": [
+                {"name": "Tablet", "match": "iPad", "settings": {"included_users": ["a"]}},
+            ]},
+        ]
+        for config in bad_configs:
+            with self.subTest(config=config):
+                with self.assertRaises(settings.SettingsError):
+                    settings.validate_config(config)
+
     def test_backup_filename_cannot_escape_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

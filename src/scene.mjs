@@ -11,6 +11,48 @@ function localVideoUrl(url, localVideos) {
   return `/local/animated-background/${match[1]}.hd.mp4`;
 }
 
+const PROFILE_EXCLUDED = new Set([
+  'default_url', 'state_url', 'views', 'groups', 'device_profiles',
+  'included_users', 'excluded_users', 'included_devices', 'excluded_devices',
+]);
+
+const PROFILE_MANAGED = [
+  'enabled', 'renderer', 'entity', 'opacity', 'transparent_panel', 'refresh_on_update', 'background',
+  'refresh_interval', 'video_cache', 'quality', 'scenery', 'animations', 'parallax',
+  'rain_intensity', 'snow_intensity', 'hail_intensity', 'max_fps',
+  'aurora', 'meteors', 'rainbow', 'halo', 'birds', 'puddles', 'window_drops', 'mist', 'season',
+  'wind_effects', 'snow_cover', 'heat_shimmer',
+];
+
+function matchingProfile(profiles, agent) {
+  let best = null;
+  let bestLength = 0;
+  for (const profile of list(profiles)) {
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) continue;
+    if (typeof profile.name !== 'string' || !profile.name.trim()) continue;
+    if (typeof profile.match !== 'string' || !profile.match.trim()) continue;
+    if (!profile.settings || typeof profile.settings !== 'object' || Array.isArray(profile.settings)) continue;
+    const match = profile.match.trim().toLowerCase();
+    if (!agent.includes(match) || match.length <= bestLength) continue;
+    best = profile;
+    bestLength = match.length;
+  }
+  return best;
+}
+
+function applyProfile(base, profile) {
+  if (!profile) return base;
+  const config = { ...base };
+  // A profile is a complete device-specific snapshot: managed keys missing
+  // from it fall back to the application defaults, not to Default settings.
+  for (const key of PROFILE_MANAGED) delete config[key];
+  for (const [key, value] of Object.entries(profile.settings)) {
+    if (PROFILE_EXCLUDED.has(key)) continue;
+    config[key] = value;
+  }
+  return config;
+}
+
 function activeView(lovelace, pathname) {
   const views = list(lovelace.config.views);
   const route = String(pathname.split('/').filter(Boolean)[1] ?? lovelace.current_view ?? 0);
@@ -20,19 +62,20 @@ function activeView(lovelace, pathname) {
   return { path: String(view?.path ?? route), index, group: view?.animated_background };
 }
 
-function effectiveConfig(root, { path, index, group }) {
+function effectiveConfig(root, { path, index, group }, profile) {
   if (group === 'none') return null;
-  const { groups, views, ...base } = root;
+  const { groups, views, device_profiles, ...options } = root;
+  const base = applyProfile(options, profile);
   const named = group && list(groups).find(item => item?.name === group);
   const byPath = key => list(views).find(item => item?.path != null && String(item.path) === key);
   const local = named?.config ?? byPath(path)?.config ?? (index == null ? null : byPath(String(index))?.config);
   if (local == null) return base;
   if (typeof local !== 'object' || Array.isArray(local)) return null;
   // View and group sources are independent of the dashboard's state mapping.
-  const { entity, state_url, default_url, ...options } = base;
-  const config = { ...options, ...local };
+  const { entity, state_url, default_url, ...presentation } = base;
+  const config = { ...presentation, ...local };
   if (local.video_cache && typeof local.video_cache === 'object' && !Array.isArray(local.video_cache)) {
-    config.video_cache = { ...options.video_cache, ...local.video_cache };
+    config.video_cache = { ...presentation.video_cache, ...local.video_cache };
   }
   // A local allowlist or blocklist replaces the policy for that audience only.
   for (const audience of ['users', 'devices']) {
@@ -62,11 +105,13 @@ function dailyChoice(urls, state, now) {
 
 export function resolveScene({ lovelace, hass, pathname = '', userAgent = '', now = new Date(), localVideos = null }) {
   const root = lovelace?.config?.animated_background;
-  if (!root || root.enabled === false) return null;
-  const config = effectiveConfig(root, activeView(lovelace, pathname));
+  if (!root) return null;
+  const agent = String(userAgent).toLowerCase();
+  const profile = matchingProfile(root.device_profiles, agent);
+  if (root.enabled === false && !profile) return null;
+  const config = effectiveConfig(root, activeView(lovelace, pathname), profile);
   if (!config || config.enabled === false) return null;
 
-  const agent = String(userAgent).toLowerCase();
   const user = String(hass?.user?.name ?? '').toLowerCase();
   if (!allowed(config.included_users, config.excluded_users, name => name === user) ||
       !allowed(config.included_devices, config.excluded_devices, device => agent.includes(device))) return null;

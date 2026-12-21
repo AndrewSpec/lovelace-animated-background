@@ -254,6 +254,26 @@ used for unknown states. `transparent_panel: true` makes the header and toolbar 
 `included_users`, `views` and `groups` keys; their YAML shape follows the
 original Animated Background format.
 
+### Device profiles (tablet, phone, browser)
+
+In **Dashboard settings**, the **Device profile** dropdown starts at **Default (all devices)**. Default holds the top-level settings and shared video URLs; it is used for every device without a matching profile. Press **Add profile**, give it a name and a browser/device substring (for example `iPad` or `SM-S928B`), then edit the form. A profile stores every setting exposed in the configurator (renderer, Cielo quality and effects, video cache, refresh, enabled flag, opacity, and so on) except the video URLs, which always stay in Default. The profile dropdown lets you switch and edit them; the selection is saved as a `device_profiles` list on the dashboard:
+
+```yaml
+animated_background:
+  # Default settings and shared default_url / state_url ...
+  device_profiles:
+    - name: Tablet
+      match: iPad
+      settings:
+        renderer: cielo
+        entity: weather.home
+        quality: lite
+        max_fps: 24
+        animations: false
+```
+
+At runtime the case-insensitive `match` substring is checked against the browser user agent; the longest match wins. An unmatched device uses Default. A matching profile is a complete snapshot: keys missing in its `settings` fall back to application defaults, not to Default, while `default_url` and `state_url` always come from Default. `views`, `groups`, user/device filters and `device_profiles` itself cannot be overridden inside a profile.
+
 ### Cielo animated sky instead of video (optional)
 
 Set `renderer: cielo` and point `entity` at a `weather.*` entity. The sky is

@@ -182,3 +182,79 @@ test('local rewrite runs after daily selection and works for defaults and lists'
   assert.equal(fallback.url, `/local/animated-background/${id}.hd.mp4`);
   assert.equal(fallback.kind, 'video');
 });
+
+test('device profiles override presentation settings and keep Default URLs', () => {
+  const root = {
+    ...source,
+    renderer: 'cielo',
+    entity: 'weather.home',
+    quality: 'cinema',
+    opacity: 0.2,
+    transparent_panel: true,
+    video_cache: { enabled: true, max_entries: 32 },
+    device_profiles: [
+      {
+        name: 'Tablet',
+        match: 'iPad',
+        settings: {
+          enabled: true,
+          renderer: 'cielo',
+          entity: 'weather.home',
+          quality: 'lite',
+          opacity: 0.9,
+          transparent_panel: false,
+          max_fps: 24,
+          video_cache: { enabled: false, max_entries: 8 },
+          default_url: '/profile-should-not-win.jpg',
+          state_url: { cloudy: '/profile-should-not-win.mp4' },
+        },
+      },
+      {
+        name: 'Galaxy',
+        match: 'SM-S928B',
+        settings: { renderer: 'video', entity: 'weather.home', opacity: 0.5 },
+      },
+    ],
+  };
+
+  const tablet = scene(root, '/dashboard/', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0)' });
+  assert.equal(tablet.kind, 'cielo');
+  assert.equal(tablet.config.renderer, 'cielo');
+  assert.equal(tablet.config.quality, 'lite');
+  assert.equal(tablet.config.opacity, 0.9);
+  assert.equal(tablet.config.transparent_panel, false);
+  assert.equal(tablet.config.max_fps, 24);
+  assert.deepEqual(tablet.config.video_cache, { enabled: false, max_entries: 8 });
+  assert.equal(tablet.config.default_url, '/default.jpg');
+  assert.deepEqual(tablet.config.state_url, source.state_url);
+  assert.equal(tablet.config.device_profiles, undefined);
+
+  const galaxy = scene(root, '/dashboard/', { userAgent: 'Mozilla/5.0 (SM-S928B)' });
+  assert.equal(galaxy.kind, 'video');
+  assert.equal(galaxy.url, '/clouds.mp4');
+  assert.equal(galaxy.config.renderer, 'video');
+  assert.equal(galaxy.config.quality, undefined, 'missing profile keys use app defaults, not Default settings');
+  assert.equal(galaxy.config.transparent_panel, undefined);
+  assert.equal(galaxy.config.max_fps, undefined);
+
+  const unmatched = scene(root, '/dashboard/', { userAgent: 'Mozilla/5.0 (Pixel)' });
+  assert.equal(unmatched.kind, 'cielo');
+  assert.equal(unmatched.config.quality, 'cinema');
+  assert.equal(unmatched.config.opacity, 0.2);
+});
+
+test('device profiles use the longest case-insensitive match and can override a disabled Default', () => {
+  const root = {
+    ...source,
+    enabled: false,
+    device_profiles: [
+      { name: 'Tablet', match: 'ipad', settings: { enabled: true } },
+      { name: 'Tablet Pro', match: 'iPad Pro', settings: { enabled: false } },
+      { name: 'Invalid', match: '', settings: { enabled: true } },
+    ],
+  };
+  assert.equal(scene(root, '/dashboard/', { userAgent: 'IPAD' }).config.enabled, true);
+  assert.equal(scene(root, '/dashboard/', { userAgent: 'iPad Pro' }), null);
+  assert.equal(scene(root, '/dashboard/', { userAgent: 'Desktop' }), null);
+  assert.equal(scene({ ...source, enabled: false }, '/dashboard/'), null);
+});

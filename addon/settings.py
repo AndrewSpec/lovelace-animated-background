@@ -328,8 +328,21 @@ def _string_list(value, name: str):
         raise SettingsError(f"{name} must be a list of text values")
 
 
-def validate_config(value) -> dict:
-    """Validate fields written by the editor while preserving unknown keys."""
+DEVICE_PROFILE_FORBIDDEN = {
+    "default_url",
+    "state_url",
+    "views",
+    "groups",
+    "device_profiles",
+    "included_users",
+    "excluded_users",
+    "included_devices",
+    "excluded_devices",
+}
+
+
+def _validate_settings_fields(value) -> dict:
+    """Validate settings written by the editor while preserving unknown keys."""
 
     if not isinstance(value, dict):
         raise SettingsError("config must be a mapping")
@@ -453,6 +466,54 @@ def validate_config(value) -> dict:
         if key in config:
             _string_list(config[key], key)
 
+    return config
+
+
+def validate_config(value) -> dict:
+    """Validate the dashboard config, including per-device named profiles."""
+
+    config = _validate_settings_fields(value)
+    if "device_profiles" not in config:
+        return config
+    profiles = config["device_profiles"]
+    if not isinstance(profiles, list):
+        raise SettingsError("device_profiles must be a list")
+    names = set()
+    cleaned = []
+    for index, profile in enumerate(profiles):
+        label = f"device_profiles[{index}]"
+        if not isinstance(profile, dict):
+            raise SettingsError(f"{label} must be a mapping")
+        extra = sorted(set(profile) - {"name", "match", "settings"})
+        if extra:
+            raise SettingsError(f"{label} has unsupported keys: {', '.join(extra)}")
+        name = profile.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise SettingsError(f"{label}.name must be non-empty text")
+        name = name.strip()
+        key = name.casefold()
+        if key in names:
+            raise SettingsError(f"device_profiles names must be unique: {name}")
+        names.add(key)
+        match = profile.get("match")
+        if not isinstance(match, str) or not match.strip():
+            raise SettingsError(f"{label}.match must be non-empty text")
+        match = match.strip()
+        settings_value = profile.get("settings")
+        if not isinstance(settings_value, dict):
+            raise SettingsError(f"{label}.settings must be a mapping")
+        forbidden = sorted(set(settings_value) & DEVICE_PROFILE_FORBIDDEN)
+        if forbidden:
+            raise SettingsError(
+                f"{label}.settings cannot override shared or structural keys: {', '.join(forbidden)}"
+            )
+        cleaned.append({
+            **profile,
+            "name": name,
+            "match": match,
+            "settings": _validate_settings_fields(settings_value),
+        })
+    config["device_profiles"] = cleaned
     return config
 
 

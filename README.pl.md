@@ -251,6 +251,26 @@ używany dla nieznanych stanów. `transparent_panel: true` ustawia przezroczyste
 `included_users`, `views` i `groups`; ich kształt YAML jest zgodny
 z oryginalnym formatem Animated Background.
 
+### Profile urządzeń (tablet, telefon, przeglądarka)
+
+W **Dashboard settings** lista **Device profile** zaczyna się od **Default (all devices)**. Default przechowuje ustawienia najwyższego poziomu i wspólne adresy URL wideo; jest używany przez każde urządzenie bez pasującego profilu. Naciśnij **Add profile**, podaj nazwę i fragment przeglądarki/urządzenia (np. `iPad` lub `SM-S928B`), a następnie edytuj formularz. Profil zapisuje wszystkie ustawienia dostępne w konfiguratorze (renderer, jakość i efekty Cielo, cache wideo, odświeżanie, flagę enabled, przezroczystość itd.) poza adresami URL wideo, które zawsze zostają w Default. Lista pozwala przełączać i edytować profile; wybór jest zapisywany jako lista `device_profiles` w dashboardzie:
+
+```yaml
+animated_background:
+  # Ustawienia Default i wspólne default_url / state_url ...
+  device_profiles:
+    - name: Tablet
+      match: iPad
+      settings:
+        renderer: cielo
+        entity: weather.home
+        quality: lite
+        max_fps: 24
+        animations: false
+```
+
+W czasie działania podciąg `match` (bez rozróżniania wielkości liter) jest sprawdzany w user agencie przeglądarki; wygrywa najdłuższe dopasowanie. Urządzenie bez dopasowania używa Default. Pasujący profil to kompletny snapshot: brakujące w `settings` klucze korzystają z domyślnych wartości aplikacji, a nie z Default, natomiast `default_url` i `state_url` zawsze pochodzą z Default. `views`, `groups`, filtry użytkowników/urządzeń ani samo `device_profiles` nie mogą być nadpisywane w profilu.
+
 ### Animowane niebo Cielo zamiast wideo (opcjonalnie)
 
 Ustaw `renderer: cielo` i wskaż `entity` jako encję `weather.*`. Niebo rysuje

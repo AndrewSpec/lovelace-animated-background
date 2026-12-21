@@ -15,6 +15,17 @@ const CIELO_EFFECT_DEFAULTS = {
   heat_shimmer: "auto",
 };
 const CIELO_EFFECT_KEYS = Object.keys(CIELO_EFFECT_DEFAULTS);
+const PROFILE_EXCLUDED_KEYS = [
+  "default_url",
+  "state_url",
+  "views",
+  "groups",
+  "device_profiles",
+  "included_users",
+  "excluded_users",
+  "included_devices",
+  "excluded_devices",
+];
 const SELECT_VALUES = {
   renderer: ["video", "cielo"],
   quality: ["auto", "lite", "low", "medium", "high", "cinema"],
@@ -39,6 +50,8 @@ const SELECT_VALUES = {
 let dashboards = [];
 let current = null;
 let baseConfig = {};
+let profiles = [];
+let profileIndex = -1;
 let stateRows = [];
 let editable = false;
 let loadToken = 0;
@@ -51,6 +64,65 @@ let weatherPromise = Promise.resolve();
 let weatherRequest = 0;
 
 const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
+
+function urlsEditable() {
+  return editable && profileIndex < 0;
+}
+
+function profileForEdit() {
+  return profileIndex >= 0 && profiles[profileIndex] ? profiles[profileIndex] : null;
+}
+
+function profilesFrom(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => item && typeof item === "object").map((item) => ({
+    ...clone(item),
+    name: typeof item.name === "string" ? item.name : "",
+    match: typeof item.match === "string" ? item.match : "",
+    settings: isObject(item.settings) ? clone(item.settings) : {},
+  }));
+}
+
+function profileViewConfig(profile) {
+  const view = { ...clone(baseConfig), ...clone(profile.settings) };
+  view.default_url = baseConfig.default_url;
+  view.state_url = clone(baseConfig.state_url);
+  return view;
+}
+
+function applyProfileControlState() {
+  const selected = Boolean(profileForEdit());
+  $("profile-name").disabled = !editable || !selected;
+  $("profile-match").disabled = !editable || !selected;
+  $("delete-profile").disabled = !editable || !selected;
+  $("add-profile").disabled = !editable;
+  $("default_url").disabled = !editable || selected;
+  $("add-state").disabled = !editable || selected;
+  $("video-urls-panel").disabled = !editable || selected;
+  $("save").disabled = !editable;
+  $("profile").disabled = false;
+}
+
+function renderProfileControls() {
+  const select = $("profile");
+  select.innerHTML = "";
+  const fallback = document.createElement("option");
+  fallback.value = "";
+  fallback.textContent = "Default (all devices)";
+  select.append(fallback);
+  profiles.forEach((profile, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = profile.name || `Profile ${index + 1}`;
+    select.append(option);
+  });
+  if (!profileForEdit()) profileIndex = -1;
+  select.value = profileIndex >= 0 ? String(profileIndex) : "";
+  const profile = profileForEdit();
+  $("profile-name").value = profile ? profile.name || "" : "";
+  $("profile-match").value = profile ? profile.match || "" : "";
+  applyProfileControlState();
+}
 
 function setText(id, text) {
   $(id).textContent = text;
@@ -130,8 +202,8 @@ function setEditable(flag) {
   document.querySelectorAll("#settings-form input, #settings-form select, #settings-form textarea, #settings-form button").forEach((el) => {
     el.disabled = !editable;
   });
-  $("save").disabled = !editable;
-  $("add-state").disabled = !editable;
+  applyProfileControlState();
+  renderStateRows();
 }
 
 function optionValue(config, key, fallback) {
@@ -291,7 +363,7 @@ function renderStateRows() {
     stateTitle.textContent = "State";
     const stateSelect = document.createElement("select");
     stateSelect.className = "state-select";
-    stateSelect.disabled = !editable;
+    stateSelect.disabled = !urlsEditable();
     const placeholder = document.createElement("option");
     placeholder.value = "";
     placeholder.textContent = "Select a weather state";
@@ -319,7 +391,7 @@ function renderStateRows() {
     urlsInput.placeholder = "/local/animated-background/<id>.hd.mp4";
     urlsInput.value = row.urls;
     urlsInput.spellcheck = false;
-    urlsInput.disabled = !editable;
+    urlsInput.disabled = !urlsEditable();
     urlsInput.addEventListener("input", () => {
       row.urls = urlsInput.value;
       updateYamlPreview();
@@ -330,7 +402,7 @@ function renderStateRows() {
     remove.type = "button";
     remove.className = "secondary remove-state";
     remove.textContent = "Remove";
-    remove.disabled = !editable;
+    remove.disabled = !urlsEditable();
     remove.addEventListener("click", () => {
       stateRows.splice(index, 1);
       renderStateRows();
@@ -344,6 +416,7 @@ function renderStateRows() {
 }
 
 function fillForm(config) {
+  renderProfileControls();
   $("enabled").checked = config.enabled !== false;
   $("renderer").value = optionValue(config, "renderer", "video");
   renderEntityOptions(typeof config.entity === "string" ? config.entity : "");
@@ -352,13 +425,14 @@ function fillForm(config) {
   $("refresh_on_update").checked = config.refresh_on_update === true;
   $("background").value = typeof config.background === "string" ? config.background : "";
 
-  const useDefaults = !hasVideoSource(config) && defaultsUsable();
+  const useDefaults = !hasVideoSource(config) && defaultsUsable()
+    && optionValue(config, "renderer", "video") !== "cielo";
   $("default_url").value = typeof config.default_url === "string" && config.default_url.trim() !== ""
     ? config.default_url
     : useDefaults ? String(videoDefaults.default_url || "") : "";
   showNotice(
     "defaults-hint",
-    useDefaults ? "Wstawiono domyślne wideo Animated Background — zapisz, aby je zastosować." : "",
+    useDefaults && profileIndex < 0 ? "Wstawiono domyślne wideo Animated Background — zapisz, aby je zastosować." : "",
   );
   $("refresh_interval").value = config.refresh_interval ?? "";
   const cache = config.video_cache && typeof config.video_cache === "object" && !Array.isArray(config.video_cache)
@@ -383,6 +457,7 @@ function fillForm(config) {
   stateRows = stateRowsFrom(useDefaults ? videoDefaults.state_url : config.state_url);
   renderStateRows();
   updatePanels();
+  applyProfileControlState();
   updateYamlPreview();
 }
 
@@ -417,16 +492,20 @@ function parseStateMap() {
   return mapping;
 }
 
-function updateVideoCache(next) {
-  const existing = baseConfig.video_cache && typeof baseConfig.video_cache === "object" && !Array.isArray(baseConfig.video_cache)
-    ? baseConfig.video_cache
+function formVideoCache(existingValue) {
+  const existing = existingValue && typeof existingValue === "object" && !Array.isArray(existingValue)
+    ? existingValue
     : {};
   const cache = { ...existing, enabled: $("cache_enabled").checked };
   const hours = parseNumber("cache_hours", "Cache refresh", { min: 1 });
   if (hours !== null) cache.refresh_hours = hours;
   const entries = parseNumber("cache_entries", "Maximum cached entries", { min: 1, integer: true });
   if (entries !== null) cache.max_entries = entries;
-  next.video_cache = cache;
+  return cache;
+}
+
+function updateVideoCache(next, existingValue = baseConfig.video_cache) {
+  next.video_cache = formVideoCache(existingValue);
 }
 
 function hasCieloKeys(config) {
@@ -437,8 +516,7 @@ function hasCieloKeys(config) {
   ].some((key) => Object.prototype.hasOwnProperty.call(config, key));
 }
 
-function buildConfig() {
-  const next = clone(baseConfig);
+function applyCommonFields(next) {
   next.enabled = $("enabled").checked;
   next.renderer = $("renderer").value;
   setOrDelete(next, "entity", $("entity").value.trim());
@@ -448,20 +526,88 @@ function buildConfig() {
   else next.opacity = opacity;
   next.refresh_on_update = $("refresh_on_update").checked;
   setOrDelete(next, "background", $("background").value.trim());
+}
 
+function applyProfileFields(next) {
+  applyCommonFields(next);
+  const interval = parseNumber("refresh_interval", "Refresh interval", { min: 0 });
+  if (interval === null) delete next.refresh_interval;
+  else next.refresh_interval = interval;
+  next.video_cache = formVideoCache(next.video_cache);
+  next.quality = $("quality").value;
+  next.animations = $("animations").checked;
+  next.scenery = $("scenery").value;
+  next.parallax = $("parallax").checked;
+  next.rain_intensity = $("rain_intensity").value;
+  next.snow_intensity = $("snow_intensity").value;
+  next.hail_intensity = $("hail_intensity").value;
+  for (const key of CIELO_EFFECT_KEYS) next[key] = $(key).value;
+  const maxFps = parseNumber("max_fps", "Max FPS", { min: 1, max: 60, integer: true });
+  if (maxFps === null) delete next.max_fps;
+  else next.max_fps = maxFps;
+  for (const key of PROFILE_EXCLUDED_KEYS) delete next[key];
+}
+
+function buildProfileSettings(existing) {
+  const next = clone(existing);
+  applyProfileFields(next);
+  return next;
+}
+
+function validateProfiles(list) {
+  const seen = new Set();
+  list.forEach((profile) => {
+    const name = typeof profile.name === "string" ? profile.name.trim() : "";
+    if (!name) throw new Error("Every device profile needs a name.");
+    const key = name.toLowerCase();
+    if (seen.has(key)) throw new Error(`Profile names must be unique: ${name}`);
+    seen.add(key);
+    const match = typeof profile.match === "string" ? profile.match.trim() : "";
+    if (!match) throw new Error(`Profile "${name}" needs a device/browser match.`);
+  });
+}
+
+function profilesForSave() {
+  const list = profiles.map((profile) => {
+    const settings = clone(profile.settings);
+    for (const key of PROFILE_EXCLUDED_KEYS) delete settings[key];
+    return {
+      ...clone(profile),
+      name: typeof profile.name === "string" ? profile.name.trim() : "",
+      match: typeof profile.match === "string" ? profile.match.trim() : "",
+      settings,
+    };
+  });
+  const selected = profileIndex >= 0 ? list[profileIndex] : null;
+  if (selected) {
+    selected.name = $("profile-name").value.trim();
+    selected.match = $("profile-match").value.trim();
+    selected.settings = buildProfileSettings(selected.settings);
+  }
+  validateProfiles(list);
+  return list;
+}
+
+function buildConfig() {
+  const next = clone(baseConfig);
+  if (profileForEdit()) {
+    next.device_profiles = profilesForSave();
+    return next;
+  }
+  applyCommonFields(next);
+  // URLs are shared by every profile and stay editable even when Default uses Cielo.
+  setOrDelete(next, "default_url", $("default_url").value.trim());
+  const mapping = parseStateMap();
+  if (Object.keys(mapping).length) next.state_url = mapping;
+  else delete next.state_url;
   if (next.renderer === "video") {
-    setOrDelete(next, "default_url", $("default_url").value.trim());
     const interval = parseNumber("refresh_interval", "Refresh interval", { min: 0 });
     if (interval === null) delete next.refresh_interval;
     else next.refresh_interval = interval;
-    const mapping = parseStateMap();
-    if (Object.keys(mapping).length) next.state_url = mapping;
-    else delete next.state_url;
     updateVideoCache(next);
   } else if (Object.prototype.hasOwnProperty.call(baseConfig, "video_cache")) {
     updateVideoCache(next);
   }
-
   if (next.renderer === "cielo" || hasCieloKeys(baseConfig)) {
     next.quality = $("quality").value;
     next.animations = $("animations").checked;
@@ -475,6 +621,9 @@ function buildConfig() {
     if (maxFps === null) delete next.max_fps;
     else next.max_fps = maxFps;
   }
+  const list = profilesForSave();
+  if (list.length) next.device_profiles = list;
+  else delete next.device_profiles;
   return next;
 }
 
@@ -564,6 +713,8 @@ async function loadSelected() {
     if (token !== loadToken) return;
     current = data;
     baseConfig = clone(data.config || {});
+    profiles = profilesFrom(baseConfig.device_profiles);
+    profileIndex = -1;
     fillForm(baseConfig);
     setEditable(Boolean(data.editable));
     const dashboard = data.dashboard || {};
@@ -574,6 +725,8 @@ async function loadSelected() {
     if (token !== loadToken) return;
     current = null;
     baseConfig = {};
+    profiles = [];
+    profileIndex = -1;
     fillForm({});
     setEditable(false);
     $("dashboard-meta").textContent = "";
@@ -686,10 +839,16 @@ async function saveSettings() {
         expected_hash: current.hash,
       }),
     });
+    const selectedName = profileForEdit() ? $("profile-name").value.trim() : null;
     current.config = result.config ?? config;
     current.hash = result.hash;
     baseConfig = clone(current.config);
-    fillForm(baseConfig);
+    profiles = profilesFrom(baseConfig.device_profiles);
+    profileIndex = selectedName
+      ? profiles.findIndex((profile) => profile.name === selectedName)
+      : -1;
+    if (profileIndex < 0) profileIndex = -1;
+    fillForm(profileIndex >= 0 ? profileViewConfig(profiles[profileIndex]) : baseConfig);
     setEditable(Boolean(current.editable));
     setSaveStatus(result.backup ? `Saved. Backup: ${result.backup}` : "Saved.");
   } catch (error) {
@@ -701,6 +860,18 @@ async function saveSettings() {
     setSaveStatus("");
   } finally {
     $("save").disabled = !(current && current.editable);
+  }
+}
+
+function captureCurrentState() {
+  if (!editable) return;
+  if (profileForEdit()) {
+    const profile = profiles[profileIndex];
+    profile.name = $("profile-name").value.trim();
+    profile.match = $("profile-match").value.trim();
+    profile.settings = buildProfileSettings(profile.settings);
+  } else {
+    baseConfig = buildConfig();
   }
 }
 
@@ -716,8 +887,65 @@ function init() {
     weatherPromise = loadWeatherOptions();
     loadSelected();
   });
-  $("add-state").addEventListener("click", () => {
+  $("profile").addEventListener("change", () => {
+    showNotice("form-error", "");
+    const raw = $("profile").value;
+    const next = raw === "" ? -1 : Number(raw);
+    const target = Number.isInteger(next) && next >= 0 && profiles[next] ? next : -1;
+    if (target === profileIndex) return;
+    if (editable) {
+      try {
+        captureCurrentState();
+      } catch (error) {
+        showNotice("form-error", error.message);
+        $("profile").value = profileIndex >= 0 ? String(profileIndex) : "";
+        return;
+      }
+    }
+    profileIndex = target;
+    if (profileIndex >= 0) fillForm(profileViewConfig(profiles[profileIndex]));
+    else fillForm(baseConfig);
+  });
+  $("add-profile").addEventListener("click", () => {
     if (!editable) return;
+    showNotice("form-error", "");
+    try {
+      captureCurrentState();
+    } catch (error) {
+      showNotice("form-error", error.message);
+      return;
+    }
+    const existing = new Set(profiles.map((profile) => String(profile.name || "").trim().toLowerCase()));
+    let number = 1;
+    let name = "";
+    do {
+      name = `Profile ${number++}`;
+    } while (existing.has(name.toLowerCase()));
+    // New profiles start from Default, never from another device's profile.
+    profileIndex = -1;
+    fillForm(baseConfig);
+    const settings = clone(baseConfig);
+    for (const key of PROFILE_EXCLUDED_KEYS) delete settings[key];
+    applyProfileFields(settings);
+    const profile = { name, match: "", settings };
+    profiles.push(profile);
+    profileIndex = profiles.length - 1;
+    fillForm(profileViewConfig(profile));
+  });
+  $("delete-profile").addEventListener("click", () => {
+    if (!editable || profileIndex < 0) return;
+    showNotice("form-error", "");
+    profiles.splice(profileIndex, 1);
+    profileIndex = -1;
+    fillForm(baseConfig);
+  });
+  $("profile-name").addEventListener("input", () => {
+    const option = $("profile").selectedOptions[0];
+    if (!option || profileIndex < 0) return;
+    option.textContent = $("profile-name").value.trim() || `Profile ${profileIndex + 1}`;
+  });
+  $("add-state").addEventListener("click", () => {
+    if (!urlsEditable()) return;
     stateRows.push({ state: "", urls: "" });
     renderStateRows();
     updateYamlPreview();

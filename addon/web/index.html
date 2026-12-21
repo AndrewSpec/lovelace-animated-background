@@ -57,6 +57,30 @@
     <div id="form-error" class="notice error" hidden></div>
 
     <form id="settings-form" autocomplete="off">
+      <div id="profile-bar" class="profile-bar">
+        <div class="profile-picker">
+          <label for="profile">Device profile</label>
+          <select id="profile">
+            <option value="">Default (all devices)</option>
+          </select>
+        </div>
+        <div class="field-grid profile-meta">
+          <label class="field">
+            <span>Profile name</span>
+            <input id="profile-name" type="text" placeholder="e.g. Tablet" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Match browser / device (substring)</span>
+            <input id="profile-match" type="text" placeholder="e.g. iPad or SM-S928B" spellcheck="false">
+          </label>
+        </div>
+        <div class="actions">
+          <button id="add-profile" type="button" class="secondary small-button">Add profile</button>
+          <button id="delete-profile" type="button" class="secondary small-button">Delete profile</button>
+        </div>
+        <p id="profile-hint" class="hint">Default is the fallback for every device without its own profile. A profile overrides every setting except video URLs, which always come from Default. Match is a case-insensitive substring of the browser user agent (for example <code>iPad</code> or <code>SM-S928B</code>).</p>
+      </div>
+
       <fieldset id="general-fields">
         <legend>General</legend>
         <div class="field-grid">
@@ -97,29 +121,35 @@
         </div>
       </fieldset>
 
-      <fieldset id="video-panel">
-        <legend>Video / image</legend>
+      <fieldset id="video-urls-panel">
+        <legend>Video URLs (shared across profiles)</legend>
         <p id="defaults-hint" class="hint" hidden></p>
         <div class="field-grid">
           <label class="field span-2">
             <span>Default URL</span>
             <input id="default_url" type="text" placeholder="/local/animated-background/&lt;id&gt;.hd.mp4" spellcheck="false">
-            <small>Used when the entity state has no entry in the state mapping.</small>
-          </label>
-          <label class="field">
-            <span>Refresh interval (minutes)</span>
-            <input id="refresh_interval" type="number" min="0" step="1" placeholder="Leave empty to disable">
+            <small>Used when the entity state has no entry in the state mapping. Video URLs are stored in Default only and are never overridden by a device profile.</small>
           </label>
         </div>
 
         <div class="state-head">
           <div>
             <h3>State mapping</h3>
-            <p class="hint">One state per row. Put one URL per line; multiple URLs rotate daily.</p>
+            <p class="hint">One state per row. Put one URL per line; multiple URLs rotate daily. Shared by every device profile.</p>
           </div>
           <button id="add-state" type="button" class="secondary small-button">Add state</button>
         </div>
         <div id="state-rows" class="state-rows"></div>
+      </fieldset>
+
+      <fieldset id="video-panel">
+        <legend>Video / image</legend>
+        <div class="field-grid">
+          <label class="field">
+            <span>Refresh interval (minutes)</span>
+            <input id="refresh_interval" type="number" min="0" step="1" placeholder="Leave empty to disable">
+          </label>
+        </div>
 
         <h3>Video cache</h3>
         <div class="field-grid">
