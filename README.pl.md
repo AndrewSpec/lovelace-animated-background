@@ -27,7 +27,7 @@ Filmy leżą na hoście Home Assistant (`/config/www/animated-background`) i są
 serwowane z `/local/...`. Cotygodniowa automatyzacja odświeża je, więc
 przeglądarka nie pobiera ich ponownie z internetu.
 
-Ta gałąź zawiera wydanie **2.0.0-beta.2** integracji Lovelace. Zmiany opisuje
+To jest wydanie **2.0.0** integracji Lovelace. Zmiany opisuje
 [CHANGELOG.md](CHANGELOG.md), a historię projektu i korektę opisu wersji 1.6.0
 znajdziesz w [NOTICE.md](NOTICE.md).
 
@@ -55,9 +55,9 @@ konfiguracji są przebudowane:
 - **Pewna pierwsza klatka i ograniczony cache.** Kadr jest przypisany do URL-a
   filmu, przechwytywany z pierwszej wczytanej klatki i pokazywany od razu przy
   kolejnych startach. Stare wpisy są przycinane.
-- **Przepisanie 2.0 beta.** Wykrywanie dashboardu, filtry i wybór sceny są
+- **Przepisanie 2.0.** Wykrywanie dashboardu, filtry i wybór sceny są
   sterowane zdarzeniami; każda sesja wideo ma własny dekoder, a pobierania są
-  współdzielone. To `2.0.0-beta.2`: po aktualizacji sprawdź dashboardy.
+  współdzielone. Po aktualizacji sprawdź dashboardy.
 
 Pełne porównanie, uwagi aktualizacyjne i niezmienione klucze:
 [docs/DIFFERENCES.pl.md](docs/DIFFERENCES.pl.md). Dodatek i konfigurator:

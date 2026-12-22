@@ -25,7 +25,7 @@ klucze opisane w projekcie źródłowym.
 
 ## Co nowego w 2.0
 
-Wersja **2.0.0-beta.2** to przepisana integracja Lovelace, która zachowuje
+Wersja **2.0.0** to przepisana integracja Lovelace, która zachowuje
 dotychczasową konfigurację `animated_background:` i cache mediów:
 
 - Wykrywanie dashboardu, reguły widoków/grup/użytkowników/urządzeń i wybór sceny
@@ -43,7 +43,7 @@ dotychczasową konfigurację `animated_background:` i cache mediów:
   nieruchomej klatki. Udokumentowano obie lokalne zmiany `lite` i dołączone
   licencje MIT.
 - Dotychczasowa konfiguracja wideo, cache i filtry widoków/grup działają dalej.
-  To beta: przed stabilnym wydaniem sprawdź dashboardy po aktualizacji.
+  Po aktualizacji sprawdź dashboardy.
 
 ## Co ta implementacja dodaje do potoku wideo
 
@@ -95,9 +95,8 @@ pusta lista dozwolonych nie dopuszcza nikogo.
 - Dashboardy w trybie storage można edytować w **Dashboard settings**.
   Dashboardy w trybie YAML i wygenerowany automatycznie dashboard domyślny są
   tam tylko do odczytu; użyj **Copy YAML block** i trzymaj je w repozytorium.
-- Przed dużą aktualizacją zrób kopię dashboardu. To nadal wydanie
-  `2.0.0-beta.2`; po aktualizacji sprawdź sceny wideo, filtry i profile urządzeń
-  na każdym tablecie ściennym.
+- Przed dużą aktualizacją zrób kopię dashboardu. Po aktualizacji sprawdź sceny
+  wideo, filtry i profile urządzeń na każdym tablecie ściennym.
 
 Zobacz [ADDON.md](ADDON.md) (dodatek i konfigurator), [CIELO.pl.md](CIELO.pl.md)
 (renderer pogodowy i galeria parametrów) oraz główny [README.pl](../README.pl.md)

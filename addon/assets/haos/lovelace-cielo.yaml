@@ -3,7 +3,7 @@
 # No video files, state_url mapping or video_cache are needed for this mode.
 animated_background:
   renderer: cielo
-  entity: weather.tomorrow_io_dom_daily
+  entity: weather.home
   transparent_panel: true
   quality: auto
   animations: true

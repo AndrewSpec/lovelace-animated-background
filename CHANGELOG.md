@@ -4,8 +4,27 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project uses its
 own `1.x` versions and does not renumber the original date-tagged releases.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-22
+Frontend release; the companion add-on is 1.8.2. This is the first stable 2.0
+release and includes the changes from the beta and add-on 1.7.x/1.8.x releases
+below.
 ### Added
+- Per-device profiles in the add-on configurator. A profile stores renderer,
+  Cielo quality and effects, video cache, refresh, enabled flag and opacity
+  (video URLs stay shared in Default) and is saved in the dashboard's
+  `device_profiles` list. It can target a Browser Mod browser entity or a Home
+  Assistant group, with an optional User-Agent substring fallback.
+- Cielo scenery registry with eight new scenes: `lake`, `coast`, `dunes`,
+  `forest`, `city`, `arctic`, `canyon` and `savanna`, each composed from up to
+  four silhouette layers plus a foreground surface. The legacy `mountains`,
+  `hills` and `none` scenes keep their existing look. Weather, time of day and
+  season tint the layers; the city lights its windows at night and cold
+  weather adds snow caps.
+- Configurable Cielo atmospheric effects: `aurora`, `meteors`, `rainbow`,
+  `halo`, `birds`, `puddles`, `window_drops`, `mist`, `season`,
+  `wind_effects`, `snow_cover` and `heat_shimmer`. Weather-driven `auto`
+  triggers and `light`/`medium`/`heavy` caps run in the sky model, the shader
+  and the quality presets, so `animations: false` keeps a complete still frame.
 - Reproducible Cielo parameter gallery (`docs/images/cielo/`) covering all
   scenery values, atmospheric effects, rain/snow/hail intensity levels and the
   quality tiers, with the recording tool `tools/capture-cielo-gifs.mjs`.
@@ -13,6 +32,22 @@ own `1.x` versions and does not renumber the original date-tagged releases.
   reorganized README that leads with the add-on configuration workflow instead
   of manual dashboard YAML.
 ### Changed
+- The 2.0 Lovelace integration is event-driven: dashboard discovery, filters
+  and scene selection are pure, each video session owns its decoder, and
+  in-flight downloads are shared. A matching poster is applied only after the
+  dashboard selects a scene.
+- Cielo `lite`/`low` render the sky at reduced resolution into a framebuffer,
+  blur the low-resolution ray-march jitter and composite precipitation at
+  output resolution (capped at 800k pixels), so drops stay crisp. The quality
+  `auto` watchdog ignores startup jank and retries animation after a still
+  fallback.
+- The Cielo renderer uploads scene layers and effect uniforms without
+  recompiling the sky program; the `lite` tier evaluates fewer particle and
+  effect layers.
+- The add-on configurator includes device profiles, weather-entity and weather
+  state dropdowns, Cielo rendering controls (`rain_intensity`,
+  `snow_intensity`, `hail_intensity`, `max_fps`), default video configuration
+  prefill and downloaded-video URL resolution.
 - `window_drops` now renders soft, translucent, irregular glass beads with
   defocused rims and refraction shading instead of a regular lattice of opaque
   ovals; the gallery clip was re-recorded with the new look.
@@ -26,6 +61,23 @@ own `1.x` versions and does not renumber the original date-tagged releases.
 - Cielo ground sway no longer adds bright vertical bands across the foreground
   strip. The grass and savanna modulation is relative to the ground colour, so
   night ground stays dark instead of showing high-contrast stripes.
+- Selecting the `video` renderer on a fresh dashboard no longer leaves a grey
+  background, and downloaded video URLs resolve to the local file.
+
+## [1.8.2] - 2026-12-21
+Add-on release; the frontend is 2.0.0-beta.2.
+### Changed
+- Device profiles can target a Browser Mod browser entity or a Home Assistant
+  group. Matching checks a direct browser entity first, then group membership
+  (including nested groups), then the case-insensitive User-Agent substring;
+  the longest substring wins, and an unmatched device uses Default.
+
+## [1.8.1] - 2026-12-21
+Add-on release; the frontend is 2.0.0-beta.2.
+### Added
+- Dashboard settings gains a **Device profile** dropdown and **Add profile**
+  action. Profiles store all form settings except shared video URLs and are
+  matched by Browser Mod entity and/or User-Agent substring.
 
 ## [2.0.0-beta.2] - 2026-12-21
 Frontend release; the companion add-on is 1.8.0.

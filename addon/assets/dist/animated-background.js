@@ -1,5 +1,5 @@
 /*!
- * Animated Background 2.0.0-beta.2 for Home Assistant.
+ * Animated Background 2.0.0 for Home Assistant.
  * Local /local videos, first-frame posters, canvas renderer (no native PLAY overlay),
  * and the Cielo Weather Card 0.1.4 animated sky (MIT, https://github.com/fabioscarparo/cielo-weather-card).
 

@@ -25,7 +25,7 @@ other keys documented on the upstream project.
 
 ## What is new in 2.0
 
-Version **2.0.0-beta.2** is a rewrite of the Lovelace integration that keeps the
+Version **2.0.0** is a rewrite of the Lovelace integration that keeps the
 existing `animated_background:` configuration and media caches:
 
 - Dashboard discovery, view/group/user/device rules and scene selection are
@@ -42,8 +42,7 @@ existing `animated_background:` configuration and media caches:
   `auto` starts at `lite` and the watchdog can still fall back to a still
   frame. Both local `lite` changes and the bundled MIT notices are documented.
 - Existing video, cache and view/group filter configuration continues to work.
-  This is a beta: verify your dashboards after upgrading, before a stable
-  release.
+  Verify your dashboards after upgrading.
 
 ## What this implementation adds to the video pipeline
 
@@ -94,9 +93,8 @@ nobody.
 - Dashboards in storage mode can be edited from **Dashboard settings**.
   YAML-mode dashboards and the auto-generated default dashboard are read-only
   there; use **Copy YAML block** and keep them in version control.
-- Keep a backup of your dashboard before a major upgrade. This is still a
-  `2.0.0-beta.2` release; verify video scenes, filters and device profiles on
-  each wall tablet after upgrading.
+- Keep a backup of your dashboard before a major upgrade. Verify video scenes,
+  filters and device profiles on each wall tablet after upgrading.
 
 See [ADDON.md](ADDON.md) for the installer and configurator, [CIELO.md](CIELO.md)
 for the weather renderer and its visual parameter gallery, and the top-level

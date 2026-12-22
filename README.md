@@ -26,7 +26,7 @@ Videos live on the Home Assistant host (`/config/www/animated-background`) and
 are served from `/local/...`. A weekly automation refreshes them, so the browser
 does not have to download them from the internet again.
 
-This branch contains the **2.0.0-beta.2** Lovelace integration. See
+This is the **2.0.0** release of the Lovelace integration. See
 [CHANGELOG.md](CHANGELOG.md) for changes and [NOTICE.md](NOTICE.md) for project
 history and the correction concerning v1.6.0.
 
@@ -53,9 +53,9 @@ installer and the configuration experience are rebuilt:
 - **Reliable first frame and bounded cache.** The poster is tied to the video
   URL, captured from the first loaded frame and shown immediately on later
   starts. Old entries are pruned.
-- **2.0 beta rewrite.** Dashboard discovery, filters and scene selection are
+- **2.0 rewrite.** Dashboard discovery, filters and scene selection are
   event-driven; each video session owns its decoder and downloads are shared.
-  This is `2.0.0-beta.2`: verify your dashboards after upgrading.
+  Verify your dashboards after upgrading.
 
 The full comparison, upgrade notes and the unchanged configuration keys are in
 [docs/DIFFERENCES.md](docs/DIFFERENCES.md). Installer and configurator details:
